@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Procedural Photorealistic Mountain - WebGL Shader</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #fff; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  #ui {
+    position: fixed; top: 16px; right: 16px;
+    background: rgba(15, 20, 28, 0.72);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    padding: 16px; border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    width: 260px; font-size: 13px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    user-select: none;
+  }
+  #ui h1 { font-size: 14px; font-weight: 600; margin-bottom: 12px; letter-spacing: 0.04em; color: #e2e8f0; }
+  .control { margin-bottom: 10px; }
+  .control label { display: flex; justify-content: space-between; margin-bottom: 4px; color: #cbd5e1; }
+  input[type=range] { width: 100%; accent-color: #38bdf8; cursor: pointer; }
+  .hint { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.1); font-size: 11px; color: #94a3b8; line-height: 1.5; }
+</style>
+</head>
+<body>
+
+<canvas id="glcanvas"></canvas>
+
+<div id="ui">
+  <h1>ALPINE TERRAIN SHADER</h1>
+  <div class="control">
+    <label><span>太陽の高度 (Sun Elevation)</span><span id="val-sun">18°</span></label>
+    <input type="range" id="sun" min="2" max="65" step="0.5" value="18">
+  </div>
+  <div class="control">
+    <label><span>積雪量 (Snow Line)</span><span id="val-snow">1.0</span></label>
+    <input type="range" id="snow" min="0.2" max="1.8" step="0.05" value="1.0">
+  </div>
+  <div class="control">
+    <label><span>描画解像度 (Quality)</span><span id="val-res">1.0x</span></label>
+    <input type="range" id="res" min="0.5" max="1.5" step="0.25" value="1.0">
+  </div>
+  <div class="hint">
+    🖱️ ドラッグ：視点回転<br>
+    ⚙️ ホイール：ズーム<br>
+    Pure GLSL Raymarching (No Assets)
+  </div>
+</div>
+
+<script id="vs" type="x-shader/x-vertex">#version 300 es
+in vec2 a_pos;
+void main() {
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+</script>
+
+<script id="fs" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+
+out vec4 fragColor;
+
+uniform vec2 u_res;
+uniform float u_time;
+uniform vec2 u_camRot;
+uniform float u_camDist;
+uniform float u_sunElev;
+uniform float u_snowAmount;
+
+// 2D回転行列（オクターブごとのアーティファクトを消すため）
+const mat2 m2 = mat2(0.80, -0.60, 0.60, 0.80);
+
+// ハッシュ関数
+float hash(vec2 p) {
+  p = 50.0 * fract(p * 0.3183099);
+  return fract(p.x * p.y * (p.x + p.y));
+}
+
+// 微分値(勾配)を同時に返すバリューノイズ (Inigo Quilez方式)
+// x: ノイズ値, yz: dx, dzの微分
+vec3 noised(vec2 x) {
+  vec2 f = fract(x);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  vec2 du = 6.0 * f * (1.0 - f);
+
+  vec2 p = floor(x);
+  float a = hash(p + vec2(0.0, 0.0));
+  float b = hash(p + vec2(1.0, 0.0));
+  float c = hash(p + vec2(0.0, 1.0));
+  float d = hash(p + vec2(1.0, 1.0));
+
+  float k0 = a;
+  float k1 = b - a;
+  float k2 = c - a;
+  float k3 = a - b - c + d;
+
+  return vec3(
+    k0 + k1 * u.x + k2 * u.y + k3 * u.x * u.y,
+    du * (vec2(k1, k2) + k3 * u.yx)
+  );
+}
+
+// 地形生成用 fBm (侵食シミュレーション風の勾配減衰付き)
+float terrainH(vec2 x, int octaves) {
+  vec2 p = x * 0.0028;
+  float a = 0.0;
+  float b = 1.0;
+  vec2 d = vec2(0.0);
+
+  for (int i = 0; i < octaves; i++) {
+    vec3 n = noised(p);
+    d += n.yz;
+    // 急斜面(length(d)が大きい場所)ほど後のオクターブの寄与を抑え、
+    // 堆積と侵食によるリアルな尾根と谷を作り出す
+    float ridge = 1.0 - abs(n.x * 2.0 - 1.0);
+    float val = mix(n.x, ridge * ridge, 0.45);
+    a += b * val / (1.0 + dot(d, d) * 0.85);
+    b *= 0.48;
+    p = m2 * p * 2.04;
+  }
+  // 中心付近に主峰が来るよう緩やかにスケーリング
+  float centerMask = exp(-dot(x, x) * 0.00000035) * 0.45 + 0.55;
+  return a * 195.0 * centerMask - 35.0;
+}
+
+// 描画用（低〜中ディテール・レイマーチング高速化用）
+float mapLow(vec2 p) {
+  return terrainH(p, 7);
+}
+
+// 陰影・法線計算用（超高精細ディテール）
+float mapHigh(vec2 p) {
+  return terrainH(p, 12);
+}
+
+// 有限差分による高精度法線計算
+vec3 calcNormal(vec3 pos, float t) {
+  float eps = max(0.08, 0.0008 * t);
+  vec2 e = vec2(1.0, -1.0) * 0.5773 * eps;
+  return normalize(
+    e.xyy * mapHigh(pos.xz + e.xy) +
+    e.yyx * mapHigh(pos.xz + e.yy) +
+    e.yxy * mapHigh(pos.xz + e.y) +
+    e.xxx * mapHigh(pos.xz + e.xx)
+  );
+}
+
+// ソフトシャドウ（山肌が落とす影）
+float calcSoftShadow(vec3 ro, vec3 rd, float mint, float maxt) {
+  float res = 1.0;
+  float t = mint;
+  for (int i = 0; i < 48; i++) {
+    vec3 p = ro + rd * t;
+    float h = p.y - mapLow(p.xz);
+    res = min(res, 12.0 * h / t);
+    t += clamp(h * 0.6, 1.5, 25.0);
+    if (res < 0.005 || t > maxt) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+
+// 大気散乱（空の色と太陽のグロー）
+vec3 getSkyColor(vec3 rd, vec3 sunDir) {
+  float sunAmt = max(dot(rd, sunDir), 0.0);
+  float elev = clamp(rd.y, 0.0, 1.0);
+
+  // 太陽の高さに応じた空の色変化
+  float dayFactor = smoothstep(0.0, 0.35, sunDir.y);
+  vec3 zenithDay = vec3(0.14, 0.36, 0.72);
+  vec3 horizonDay = vec3(0.62, 0.78, 0.92);
+
+  vec3 zenithSunset = vec3(0.12, 0.18, 0.42);
+  vec3 horizonSunset = vec3(0.95, 0.52, 0.28);
+
+  vec3 zenith = mix(zenithSunset, zenithDay, dayFactor);
+  vec3 horizon = mix(horizonSunset, horizonDay, dayFactor);
+
+  vec3 sky = mix(horizon, zenith, pow(elev, 0.55));
+
+  // ミー散乱（太陽周辺の強い輝き）
+  sky += vec3(1.0, 0.75, 0.45) * pow(sunAmt, 8.0) * 0.32;
+  sky += vec3(1.0, 0.92, 0.80) * pow(sunAmt, 256.0) * 1.8;
+
+  // 薄雲（プロシージャルFBM）
+  if (rd.y > 0.02) {
+    vec2 cloudUV = rd.xz / (rd.y + 0.18) * 1.4 + vec2(u_time * 0.008, 0.0);
+    float c = 0.0;
+    float amp = 0.5;
+    for (int i = 0; i < 4; i++) {
+      c += amp * noised(cloudUV).x;
+      cloudUV = m2 * cloudUV * 2.1;
+      amp *= 0.5;
+    }
+    float cloudMask = smoothstep(0.52, 0.85, c) * smoothstep(0.02, 0.25, rd.y);
+    vec3 cloudCol = mix(vec3(0.95, 0.65, 0.5), vec3(1.0, 0.98, 0.96), dayFactor);
+    sky = mix(sky, cloudCol, cloudMask * 0.45);
+  }
+
+  return sky;
+}
+
+// ACES Filmic トーンマッピング
+vec3 aces(vec3 x) {
+  const float a = 2.51;
+  const float b = 0.03;
+  const float c = 2.43;
+  const float d = 0.59;
+  const float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_res.xy) / u_res.y;
+
+  // 太陽の方向ベクトル
+  float sunRad = radians(u_sunElev);
+  vec3 sunDir = normalize(vec3(0.65, sin(sunRad), -cos(sunRad)));
+
+  // カメラ位置と視線ベクトル
+  float yaw = u_camRot.x;
+  float pitch = clamp(u_camRot.y, 0.06, 0.85);
+  vec3 target = vec3(0.0, 55.0, 0.0);
+  vec3 ro = target + vec3(
+    sin(yaw) * cos(pitch),
+    sin(pitch),
+    cos(yaw) * cos(pitch)
+  ) * u_camDist;
+
+  // カメラが地面にめり込まないよう保護
+  float groundAtCam = mapLow(ro.xz) + 12.0;
+  if (ro.y < groundAtCam) ro.y = groundAtCam;
+
+  vec3 ww = normalize(target - ro);
+  vec3 uu = normalize(cross(ww, vec3(0.0, 1.0, 0.0)));
+  vec3 vv = normalize(cross(uu, ww));
+  vec3 rd = normalize(uv.x * uu + uv.y * vv + 1.55 * ww);
+
+  // レイマーチング
+  float t = 1.0;
+  float tmax = 2200.0;
+  bool hit = false;
+
+  for (int i = 0; i < 220; i++) {
+    vec3 p = ro + rd * t;
+    float h = p.y - mapLow(p.xz);
+    if (h < 0.0015 * t) {
+      hit = true;
+      break;
+    }
+    t += h * 0.48; // 急峻な尾根を突き抜けないよう安全係数を設定
+    if (t > tmax) break;
+  }
+
+  vec3 skyCol = getSkyColor(rd, sunDir);
+  vec3 col = skyCol;
+
+  if (hit) {
+    vec3 pos = ro + rd * t;
+    vec3 nor = calcNormal(pos, t);
+
+    // マテリアル計算（岩・草木・積雪のブレンド）
+    float slope = nor.y; // 1.0 = 平坦, 0.0 = 垂直の崖
+    float altitude = pos.y;
+    float detailNoise = noised(pos.xz * 0.15).x * 0.6 + noised(pos.xz * 0.6).x * 0.4;
+
+    // 1. 花崗岩・玄武岩の岩肌ベース（地層風の縞模様付き）
+    float strata = sin(altitude * 0.35 + detailNoise * 4.0) * 0.5 + 0.5;
+    vec3 rockDark = vec3(0.11, 0.11, 0.12);
+    vec3 rockLight = vec3(0.28, 0.26, 0.24);
+    vec3 rockCol = mix(rockDark, rockLight, strata * 0.6 + detailNoise * 0.4);
+
+    // 2. 標高の低い緩斜面の高山植物・針葉樹林帯
+    float treeLine = smoothstep(55.0, 15.0, altitude + detailNoise * 18.0);
+    float flatEnoughForTrees = smoothstep(0.62, 0.85, slope);
+    vec3 forestCol = mix(vec3(0.05, 0.09, 0.04), vec3(0.11, 0.16, 0.07), detailNoise);
+    vec3 baseSurface = mix(rockCol, forestCol, treeLine * flatEnoughForTrees);
+
+    // 3. 積雪（標高が高く、かつ傾斜が緩やかな場所に積もる）
+    float snowHeightMask = smoothstep(35.0 / u_snowAmount, 95.0 / u_snowAmount, altitude + detailNoise * 22.0);
+    float snowSlopeMask = smoothstep(0.52 - (u_snowAmount - 1.0) * 0.1, 0.76, slope + (detailNoise - 0.5) * 0.15);
+    float snowMask = clamp(snowHeightMask * snowSlopeMask, 0.0, 1.0);
+
+    vec3 snowCol = vec3(0.92, 0.95, 0.99);
+    vec3 albedo = mix(baseSurface, snowCol, snowMask);
+
+    // ライティング計算
+    float sunDiff = clamp(dot(nor, sunDir), 0.0, 1.0);
+    float shadow = 1.0;
+    if (sunDiff > 0.001) {
+      shadow = calcSoftShadow(pos + nor * 0.5, sunDir, 1.0, 400.0);
+    }
+
+    // 太陽光の色温度（低高度でオレンジ色、高高度で白色）
+    float dayFactor = smoothstep(0.0, 0.35, sunDir.y);
+    vec3 sunColor = mix(vec3(1.0, 0.52, 0.22), vec3(1.0, 0.96, 0.88), dayFactor) * 2.6;
+
+    // 空からの環境光（AO風の上向き法線バイアス）
+    float skyDiff = clamp(0.5 + 0.5 * nor.y, 0.0, 1.0);
+    vec3 skyAmbient = mix(vec3(0.15, 0.20, 0.32), vec3(0.32, 0.48, 0.72), dayFactor) * 0.65;
+
+    // 地面からの照り返し（バウンスライト）
+    float bounceDiff = clamp(0.5 - 0.5 * nor.y, 0.0, 1.0);
+    vec3 bounceLight = vec3(0.14, 0.12, 0.10) * 0.4;
+
+    // 雪のキラメキ（スペキュラ反射）
+    vec3 hal = normalize(sunDir - rd);
+    float spec = pow(max(dot(nor, hal), 0.0), 32.0) * snowMask * sunDiff * shadow;
+
+    vec3 lin = sunColor * sunDiff * shadow;
+    lin += skyAmbient * skyDiff;
+    lin += bounceLight * bounceDiff;
+
+    col = albedo * lin + vec3(1.0, 0.95, 0.9) * spec * 0.6;
+
+    // 空気遠近法（距離に応じた大気散乱フォグ）
+    float fogFactor = 1.0 - exp(-t * 0.00075);
+    // 谷底の朝霧・雲海効果
+    float valleyMist = smoothstep(45.0, -25.0, pos.y) * (1.0 - exp(-t * 0.0015));
+    float totalFog = clamp(max(fogFactor, valleyMist * 0.75), 0.0, 1.0);
+
+    vec3 fogColor = mix(skyCol, mix(vec3(0.85, 0.65, 0.55), vec3(0.75, 0.84, 0.94), dayFactor), 0.5);
+    col = mix(col, fogColor, totalFog);
+  }
+
+  // トーンマッピング & ガンマ補正
+  col = aces(col);
+  col = pow(col, vec3(1.0 / 2.2));
+
+  fragColor = vec4(col, 1.0);
+}
+</script>
+
+<script>
+const canvas = document.getElementById('glcanvas');
+const gl = canvas.getContext('webgl2');
+
+if (!gl) {
+  alert('お使いのブラウザはWebGL2に対応していません。');
+}
+
+function createShader(gl, type, source) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, source);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    console.error(gl.getShaderInfoLog(s));
+    gl.deleteShader(s);
+    return null;
+  }
+  return s;
+}
+
+const vs = createShader(gl, gl.VERTEX_SHADER, document.getElementById('vs').textContent);
+const fs = createShader(gl, gl.FRAGMENT_SHADER, document.getElementById('fs').textContent);
+
+const prog = gl.createProgram();
+gl.attachShader(prog, vs);
+gl.attachShader(prog, fs);
+gl.linkProgram(prog);
+gl.useProgram(prog);
+
+// フルスクリーンクワッド
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+const posLoc = gl.getAttribLocation(prog, 'a_pos');
+gl.enableVertexAttribArray(posLoc);
+gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+// Uniformロケーション
+const uRes = gl.getUniformLocation(prog, 'u_res');
+const uTime = gl.getUniformLocation(prog, 'u_time');
+const uCamRot = gl.getUniformLocation(prog, 'u_camRot');
+const uCamDist = gl.getUniformLocation(prog, 'u_camDist');
+const uSunElev = gl.getUniformLocation(prog, 'u_sunElev');
+const uSnowAmount = gl.getUniformLocation(prog, 'u_snowAmount');
+
+// カメラ・UI状態
+let camRot = { x: 0.6, y: 0.24 };
+let targetRot = { x: 0.6, y: 0.24 };
+let camDist = 360.0;
+let targetDist = 360.0;
+let isDragging = false;
+let lastMouse = { x: 0, y: 0 };
+
+const sunInput = document.getElementById('sun');
+const snowInput = document.getElementById('snow');
+const resInput = document.getElementById('res');
+
+sunInput.addEventListener('input', () => {
+  document.getElementById('val-sun').textContent = sunInput.value + '°';
+});
+snowInput.addEventListener('input', () => {
+  document.getElementById('val-snow').textContent = parseFloat(snowInput.value).toFixed(2);
+});
+resInput.addEventListener('input', () => {
+  document.getElementById('val-res').textContent = resInput.value + 'x';
+  resize();
+});
+
+// マウス操作
+canvas.addEventListener('mousedown', e => {
+  isDragging = true;
+  lastMouse = { x: e.clientX, y: e.clientY };
+});
+window.addEventListener('mouseup', () => isDragging = false);
+window.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const dx = e.clientX - lastMouse.x;
+  const dy = e.clientY - lastMouse.y;
+  targetRot.x -= dx * 0.005;
+  targetRot.y = Math.max(0.06, Math.min(0.85, targetRot.y + dy * 0.004));
+  lastMouse = { x: e.clientX, y: e.clientY };
+});
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  targetDist = Math.max(120.0, Math.min(850.0, targetDist + e.deltaY * 0.25));
+}, { passive: false });
+
+// タッチ操作対応
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) {
+    isDragging = true;
+    lastMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }
+});
+window.addEventListener('touchend', () => isDragging = false);
+window.addEventListener('touchmove', e => {
+  if (!isDragging || e.touches.length !== 1) return;
+  const dx = e.touches[0].clientX - lastMouse.x;
+  const dy = e.touches[0].clientY - lastMouse.y;
+  targetRot.x -= dx * 0.006;
+  targetRot.y = Math.max(0.06, Math.min(0.85, targetRot.y + dy * 0.005));
+  lastMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+});
+
+function resize() {
+  const scale = parseFloat(resInput.value);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2) * scale;
+  canvas.width = Math.floor(window.innerWidth * dpr);
+  canvas.height = Math.floor(window.innerHeight * dpr);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+}
+window.addEventListener('resize', resize);
+resize();
+
+function render(now) {
+  // カメラの慣性補間
+  camRot.x += (targetRot.x - camRot.x) * 0.1;
+  camRot.y += (targetRot.y - camRot.y) * 0.1;
+  camDist += (targetDist - camDist) * 0.1;
+
+  gl.uniform2f(uRes, canvas.width, canvas.height);
+  gl.uniform1f(uTime, now * 0.001);
+  gl.uniform2f(uCamRot, camRot.x, camRot.y);
+  gl.uniform1f(uCamDist, camDist);
+  gl.uniform1f(uSunElev, parseFloat(sunInput.value));
+  gl.uniform1f(uSnowAmount, parseFloat(snowInput.value));
+
+  gl.drawArrays(gl.TRIANGLES, 0, 6);
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
