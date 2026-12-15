@@ -1,470 +1,856 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Procedural Photorealistic Mountain - WebGL Shader</title>
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { background: #000; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #fff; }
-  canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
-  canvas:active { cursor: grabbing; }
-  #ui {
-    position: fixed; top: 16px; right: 16px;
-    background: rgba(15, 20, 28, 0.72);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    padding: 16px; border-radius: 12px;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    width: 260px; font-size: 13px;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-    user-select: none;
-  }
-  #ui h1 { font-size: 14px; font-weight: 600; margin-bottom: 12px; letter-spacing: 0.04em; color: #e2e8f0; }
-  .control { margin-bottom: 10px; }
-  .control label { display: flex; justify-content: space-between; margin-bottom: 4px; color: #cbd5e1; }
-  input[type=range] { width: 100%; accent-color: #38bdf8; cursor: pointer; }
-  .hint { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.1); font-size: 11px; color: #94a3b8; line-height: 1.5; }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>アトランティス合衆国 3D地形シミュレーター | United States of Atlantis</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #020813;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif;
+      color: #eef6ff;
+      user-select: none;
+    }
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    /* ヘッダー情報パネル */
+    #hud-title {
+      position: absolute;
+      top: 18px;
+      left: 20px;
+      background: rgba(6, 18, 36, 0.72);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(120, 190, 255, 0.35);
+      border-left: 4px solid #4cc9f0;
+      padding: 14px 20px;
+      border-radius: 6px;
+      pointer-events: none;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+    #hud-title h1 {
+      font-size: 1.25rem;
+      letter-spacing: 0.12em;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    #hud-title .sub {
+      font-size: 0.78rem;
+      color: #8ecae6;
+      letter-spacing: 0.08em;
+      margin-top: 2px;
+    }
+    #hud-title .specs {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.15);
+      font-size: 0.74rem;
+      line-height: 1.6;
+      color: #cfe8ff;
+      display: grid;
+      grid-template-columns: auto auto;
+      gap: 2px 14px;
+    }
+    /* コントロールパネル */
+    #controls {
+      position: absolute;
+      top: 18px;
+      right: 20px;
+      width: 270px;
+      background: rgba(6, 18, 36, 0.76);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(120, 190, 255, 0.35);
+      padding: 14px 16px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+    #controls h2 {
+      font-size: 0.85rem;
+      margin-bottom: 10px;
+      color: #90e0ef;
+      border-bottom: 1px solid rgba(144, 224, 239, 0.25);
+      padding-bottom: 5px;
+      letter-spacing: 0.06em;
+    }
+    .ctrl-group {
+      margin-bottom: 10px;
+    }
+    .ctrl-group label {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 4px;
+      color: #d8ecff;
+    }
+    .ctrl-group input[type="range"] {
+      width: 100%;
+      accent-color: #4cc9f0;
+      cursor: pointer;
+    }
+    .btn-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    button {
+      background: rgba(25, 65, 115, 0.7);
+      border: 1px solid rgba(100, 180, 255, 0.4);
+      color: #eef6ff;
+      padding: 6px 8px;
+      border-radius: 4px;
+      font-size: 0.73rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    button:hover {
+      background: rgba(56, 130, 210, 0.85);
+      border-color: #90e0ef;
+    }
+    /* 標高凡例 */
+    #legend {
+      position: absolute;
+      bottom: 18px;
+      left: 20px;
+      background: rgba(6, 18, 36, 0.72);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(120, 190, 255, 0.3);
+      padding: 10px 14px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      pointer-events: none;
+    }
+    .leg-item {
+      display: flex;
+      align-items: center;
+      margin: 3px 0;
+    }
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      margin-right: 8px;
+      border: 1px solid rgba(255,255,255,0.3);
+    }
+    #help-tip {
+      position: absolute;
+      bottom: 18px;
+      right: 20px;
+      font-size: 0.72rem;
+      color: rgba(210, 235, 255, 0.8);
+      background: rgba(6, 18, 36, 0.65);
+      padding: 7px 12px;
+      border-radius: 4px;
+      pointer-events: none;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
+  <div id="canvas-container"></div>
 
-<canvas id="glcanvas"></canvas>
-
-<div id="ui">
-  <h1>ALPINE TERRAIN SHADER</h1>
-  <div class="control">
-    <label><span>太陽の高度 (Sun Elevation)</span><span id="val-sun">18°</span></label>
-    <input type="range" id="sun" min="2" max="65" step="0.5" value="18">
+  <div id="hud-title">
+    <h1>アトランティス合衆国</h1>
+    <div class="sub">United States of Atlantis — 3D地形・気象シェーダー</div>
+    <div class="specs">
+      <span>総面積: 約 36,500 km²</span><span>本島: 約 34,000 km²</span>
+      <span>最高峰: 10,000 m</span><span>島嶼数: 約 120 島</span>
+    </div>
   </div>
-  <div class="control">
-    <label><span>積雪量 (Snow Line)</span><span id="val-snow">1.0</span></label>
-    <input type="range" id="snow" min="0.2" max="1.8" step="0.05" value="1.0">
+
+  <div id="controls">
+    <h2>環境・シェーダー制御</h2>
+    <div class="ctrl-group">
+      <label><span>太陽高度 (時間帯)</span><span id="val-sun">38°</span></label>
+      <input type="range" id="sun-elev" min="3" max="85" value="38" />
+    </div>
+    <div class="ctrl-group">
+      <label><span>太陽方位角</span><span id="val-azim">135°</span></label>
+      <input type="range" id="sun-azim" min="0" max="360" value="135" />
+    </div>
+    <div class="ctrl-group">
+      <label><span>雪線・氷河カバー率</span><span id="val-snow">1.00</span></label>
+      <input type="range" id="snow-level" min="0.5" max="1.6" step="0.05" value="1.0" />
+    </div>
+    <div class="ctrl-group">
+      <label><span>海面・波浪の強さ</span><span id="val-wave">1.00</span></label>
+      <input type="range" id="wave-amp" min="0.1" max="2.5" step="0.1" value="1.0" />
+    </div>
+    <div class="ctrl-group">
+      <label><input type="checkbox" id="contour-toggle" /> 等高線オーバーレイ表示</label>
+    </div>
+    <div class="btn-grid">
+      <button id="cam-overview">全景俯瞰 (衛星)</button>
+      <button id="cam-bird">3D鳥瞰 (南西から)</button>
+      <button id="cam-peak">最高峰 10,000m</button>
+      <button id="cam-islands">東諸島ビーチ群</button>
+    </div>
   </div>
-  <div class="control">
-    <label><span>描画解像度 (Quality)</span><span id="val-res">1.0x</span></label>
-    <input type="range" id="res" min="0.5" max="1.5" step="0.25" value="1.0">
+
+  <div id="legend">
+    <div class="leg-item"><span class="swatch" style="background:#f5f8ff;"></span>高山帯・万年雪 (6,000〜10,000m)</div>
+    <div class="leg-item"><span class="swatch" style="background:#6e685f;"></span>急峻岩肌・亜高山帯 (3,500〜6,000m)</div>
+    <div class="leg-item"><span class="swatch" style="background:#2d5a27;"></span>針葉樹・広葉樹の深森 (500〜3,500m)</div>
+    <div class="leg-item"><span class="swatch" style="background:#689f38;"></span>肥沃な平野・海岸低地 (0〜500m)</div>
+    <div class="leg-item"><span class="swatch" style="background:#1de9b6;"></span>サンゴ礁・ラグーン浅瀬</div>
   </div>
-  <div class="hint">
-    🖱️ ドラッグ：視点回転<br>
-    ⚙️ ホイール：ズーム<br>
-    Pure GLSL Raymarching (No Assets)
-  </div>
-</div>
 
-<script id="vs" type="x-shader/x-vertex">#version 300 es
-in vec2 a_pos;
-void main() {
-  gl_Position = vec4(a_pos, 0.0, 1.0);
-}
-</script>
+  <div id="help-tip">左ドラッグ: 回転 / 右ドラッグ: 移動 / ホイール: ズーム</div>
 
-<script id="fs" type="x-shader/x-fragment">#version 300 es
-precision highp float;
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-out vec4 fragColor;
+    // ==========================================
+    // 1. シーン・レンダラー・カメラ初期化
+    // ==========================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
 
-uniform vec2 u_res;
-uniform float u_time;
-uniform vec2 u_camRot;
-uniform float u_camDist;
-uniform float u_sunElev;
-uniform float u_snowAmount;
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
 
-// 2D回転行列（オクターブごとのアーティファクトを消すため）
-const mat2 m2 = mat2(0.80, -0.60, 0.60, 0.80);
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.5, 2500);
+    camera.position.set(-145, 115, 195);
 
-// ハッシュ関数
-float hash(vec2 p) {
-  p = 50.0 * fract(p * 0.3183099);
-  return fract(p.x * p.y * (p.x + p.y));
-}
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.maxPolarAngle = Math.PI * 0.485;
+    controls.minDistance = 12;
+    controls.maxDistance = 650;
+    controls.target.set(0, 6, 0);
 
-// 微分値(勾配)を同時に返すバリューノイズ (Inigo Quilez方式)
-// x: ノイズ値, yz: dx, dzの微分
-vec3 noised(vec2 x) {
-  vec2 f = fract(x);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  vec2 du = 6.0 * f * (1.0 - f);
+    // 共通ユニフォーム変数
+    const uniforms = {
+      uTime: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.5, 0.6, 0.5).normalize() },
+      uSnowFactor: { value: 1.0 },
+      uWaveAmp: { value: 1.0 },
+      uShowContour: { value: 0.0 },
+      uCameraPos: { value: camera.position }
+    };
 
-  vec2 p = floor(x);
-  float a = hash(p + vec2(0.0, 0.0));
-  float b = hash(p + vec2(1.0, 0.0));
-  float c = hash(p + vec2(0.0, 1.0));
-  float d = hash(p + vec2(1.0, 1.0));
+    // ==========================================
+    // 2. 共通GLSLノイズ＆アトランティス地形関数
+    //    (頂点シェーダーと水面シェーダーで完全共有し海岸線を一致させる)
+    // ==========================================
+    const terrainGLSL = /* glsl */`
+      // 高速2Dハッシュ＆シンプレックス風グラデーションノイズ
+      vec2 hash22(vec2 p) {
+        p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+        return -1.0 + 2.0 * fract(sin(p) * 43758.5453123);
+      }
 
-  float k0 = a;
-  float k1 = b - a;
-  float k2 = c - a;
-  float k3 = a - b - c + d;
+      float gnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(dot(hash22(i + vec2(0.0, 0.0)), f - vec2(0.0, 0.0)),
+              dot(hash22(i + vec2(1.0, 0.0)), f - vec2(1.0, 0.0)), u.x),
+          mix(dot(hash22(i + vec2(0.0, 1.0)), f - vec2(0.0, 1.0)),
+              dot(hash22(i + vec2(1.0, 1.0)), f - vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
 
-  return vec3(
-    k0 + k1 * u.x + k2 * u.y + k3 * u.x * u.y,
-    du * (vec2(k1, k2) + k3 * u.yx)
-  );
-}
+      // 尾根（リッジ）ノイズ：険しい山脈の稜線を生成
+      float ridgedFbm(vec2 p, int octaves) {
+        float sum = 0.0;
+        float amp = 0.5;
+        float freq = 1.0;
+        float prev = 1.0;
+        mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+        for (int i = 0; i < 7; i++) {
+          if (i >= octaves) break;
+          float n = 1.0 - abs(gnoise(p * freq));
+          n = n * n;
+          sum += n * amp * prev;
+          prev = clamp(n * 1.35, 0.15, 1.0);
+          freq *= 2.12;
+          amp *= 0.48;
+          p = rot * p;
+        }
+        return sum;
+      }
 
-// 地形生成用 fBm (侵食シミュレーション風の勾配減衰付き)
-float terrainH(vec2 x, int octaves) {
-  vec2 p = x * 0.0028;
-  float a = 0.0;
-  float b = 1.0;
-  vec2 d = vec2(0.0);
+      // 通常FBM：平野・丘陵・海岸線の自然なゆらぎ
+      float fbm(vec2 p, int octaves) {
+        float sum = 0.0;
+        float amp = 0.5;
+        float freq = 1.0;
+        mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+        for (int i = 0; i < 6; i++) {
+          if (i >= octaves) break;
+          sum += amp * gnoise(p * freq);
+          freq *= 2.03;
+          amp *= 0.5;
+          p = rot * p;
+        }
+        return sum;
+      }
 
-  for (int i = 0; i < octaves; i++) {
-    vec3 n = noised(p);
-    d += n.yz;
-    // 急斜面(length(d)が大きい場所)ほど後のオクターブの寄与を抑え、
-    // 堆積と侵食によるリアルな尾根と谷を作り出す
-    float ridge = 1.0 - abs(n.x * 2.0 - 1.0);
-    float val = mix(n.x, ridge * ridge, 0.45);
-    a += b * val / (1.0 + dot(d, d) * 0.85);
-    b *= 0.48;
-    p = m2 * p * 2.04;
-  }
-  // 中心付近に主峰が来るよう緩やかにスケーリング
-  float centerMask = exp(-dot(x, x) * 0.00000035) * 0.45 + 0.55;
-  return a * 195.0 * centerMask - 35.0;
-}
+      // 2D回転
+      vec2 rotate2D(vec2 p, float a) {
+        float s = sin(a), c = cos(a);
+        return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+      }
 
-// 描画用（低〜中ディテール・レイマーチング高速化用）
-float mapLow(vec2 p) {
-  return terrainH(p, 7);
-}
+      // アトランティス合衆国の厳密な地形標高関数（単位：3Dワールド高さ、最大約38.0 = 10,000m相当）
+      float getAtlantisElevation(vec2 worldXZ) {
+        // 座標スケーリング（本島全長 約300km をワールド空間約170ユニットに対応）
+        vec2 p = worldXZ * 0.0115;
 
-// 陰影・法線計算用（超高精細ディテール）
-float mapHigh(vec2 p) {
-  return terrainH(p, 12);
-}
+        // 海岸線のリアス式・自然な湾入歪み
+        vec2 warp = vec2(
+          fbm(p * 2.8 + vec2(3.1, 7.4), 4),
+          fbm(p * 2.8 + vec2(8.2, 1.9), 4)
+        ) * 0.16;
+        vec2 pw = p + warp;
 
-// 有限差分による高精度法線計算
-vec3 calcNormal(vec3 pos, float t) {
-  float eps = max(0.08, 0.0008 * t);
-  vec2 e = vec2(1.0, -1.0) * 0.5773 * eps;
-  return normalize(
-    e.xyy * mapHigh(pos.xz + e.xy) +
-    e.yyx * mapHigh(pos.xz + e.yy) +
-    e.yxy * mapHigh(pos.xz + e.y) +
-    e.xxx * mapHigh(pos.xz + e.xx)
-  );
-}
+        // ---------------------------------------------------
+        // 1. 本島（台湾型の紡錘形・北北東〜南南西軸に約28度傾く）
+        // ---------------------------------------------------
+        vec2 mainPos = rotate2D(pw - vec2(0.05, -0.02), -0.46);
+        // わずかな弧を描く背骨カーブ
+        mainPos.x -= 0.07 * cos(mainPos.y * 1.9);
 
-// ソフトシャドウ（山肌が落とす影）
-float calcSoftShadow(vec3 ro, vec3 rd, float mint, float maxt) {
-  float res = 1.0;
-  float t = mint;
-  for (int i = 0; i < 48; i++) {
-    vec3 p = ro + rd * t;
-    float h = p.y - mapLow(p.xz);
-    res = min(res, 12.0 * h / t);
-    t += clamp(h * 0.6, 1.5, 25.0);
-    if (res < 0.005 || t > maxt) break;
-  }
-  return clamp(res, 0.0, 1.0);
-}
+        // 紡錘形マスク（南北に長く、東西に非対称：西側は広い平野、東側は急峻）
+        float yNorm = mainPos.y / 0.96;
+        float taper = sqrt(max(0.0, 1.0 - yNorm * yNorm));
+        // 北部と南部の尖り具合調整
+        taper *= smoothstep(1.06, 0.72, abs(yNorm));
+        float halfWidth = 0.44 * taper + 0.015;
 
-// 大気散乱（空の色と太陽のグロー）
-vec3 getSkyColor(vec3 rd, vec3 sunDir) {
-  float sunAmt = max(dot(rd, sunDir), 0.0);
-  float elev = clamp(rd.y, 0.0, 1.0);
+        // 西側（x < 0）を広く、東側（x > 0）を急にする非対称プロファイル
+        float asymX = mainPos.x < 0.0 ? mainPos.x * 0.86 : mainPos.x * 1.24;
+        float distMain = length(vec2(asymX / max(0.04, halfWidth), yNorm));
 
-  // 太陽の高さに応じた空の色変化
-  float dayFactor = smoothstep(0.0, 0.35, sunDir.y);
-  vec3 zenithDay = vec3(0.14, 0.36, 0.72);
-  vec3 horizonDay = vec3(0.62, 0.78, 0.92);
+        float mainMask = smoothstep(1.04, 0.76, distMain);
 
-  vec3 zenithSunset = vec3(0.12, 0.18, 0.42);
-  vec3 horizonSunset = vec3(0.95, 0.52, 0.28);
+        // 中央山脈の背骨（東寄りに偏在し、北寄りに最高峰10,000mアトランティス山がそびえる）
+        float ridgeAxisX = 0.055 * taper;
+        float distFromSpine = abs(mainPos.x - ridgeAxisX);
+        float mountainBelt = exp(-pow(distFromSpine / (0.19 * taper + 0.03), 2.0)) * smoothstep(1.02, 0.55, abs(yNorm));
 
-  vec3 zenith = mix(zenithSunset, zenithDay, dayFactor);
-  vec3 horizon = mix(horizonSunset, horizonDay, dayFactor);
+        // 最高峰アトランティス山（北緯寄り y = +0.26 付近の巨大な独立峰＋連峰）
+        float peakDist = length((mainPos - vec2(0.04, 0.27)) * vec2(1.35, 1.05));
+        float mainPeakBoost = exp(-peakDist * peakDist * 14.0) * 0.55;
 
-  vec3 sky = mix(horizon, zenith, pow(elev, 0.55));
+        // 西側の大平野・盆地（標高0〜500mの広大な緩斜面）
+        float westPlain = smoothstep(0.05, -0.32, mainPos.x) * mainMask;
 
-  // ミー散乱（太陽周辺の強い輝き）
-  sky += vec3(1.0, 0.75, 0.45) * pow(sunAmt, 8.0) * 0.32;
-  sky += vec3(1.0, 0.92, 0.80) * pow(sunAmt, 256.0) * 1.8;
+        // ---------------------------------------------------
+        // 2. 西諸島（無人島群）：本島の西〜北西に連なる多島海
+        // ---------------------------------------------------
+        float westIslands = 0.0;
+        vec2 wCenter = rotate2D(pw - vec2(-0.78, -0.10), -0.52);
+        float wBand = smoothstep(0.68, 0.12, length(wCenter * vec2(1.45, 0.72)));
+        if (wBand > 0.01) {
+          float cellNoise = fbm(pw * 9.5 + vec2(12.3, 4.5), 4) + 0.35 * ridgedFbm(pw * 16.0, 3);
+          westIslands = smoothstep(0.18, 0.52, cellNoise * wBand + wBand * 0.25);
+        }
 
-  // 薄雲（プロシージャルFBM）
-  if (rd.y > 0.02) {
-    vec2 cloudUV = rd.xz / (rd.y + 0.18) * 1.4 + vec2(u_time * 0.008, 0.0);
-    float c = 0.0;
-    float amp = 0.5;
-    for (int i = 0; i < 4; i++) {
-      c += amp * noised(cloudUV).x;
-      cloudUV = m2 * cloudUV * 2.1;
-      amp *= 0.5;
+        // ---------------------------------------------------
+        // 3. 東諸島（プライベートビーチ群）：本島の南東〜東に弧状に点在する小島群
+        // ---------------------------------------------------
+        float eastIslands = 0.0;
+        vec2 eCenter = rotate2D(pw - vec2(0.68, 0.18), -0.48);
+        float eBand = smoothstep(0.75, 0.10, length(eCenter * vec2(1.85, 0.65)));
+        if (eBand > 0.01) {
+          float eNoise = fbm(pw * 11.5 + vec2(-5.7, 9.1), 4) + 0.3 * gnoise(pw * 22.0);
+          eastIslands = smoothstep(0.24, 0.56, eNoise * eBand + eBand * 0.22);
+        }
+
+        // ---------------------------------------------------
+        // 4. 標高合成（ディテールと浸食谷の彫刻）
+        // ---------------------------------------------------
+        float ridges = ridgedFbm(pw * 6.8 + vec2(1.7, 2.3), 6);
+        float fineDetail = ridgedFbm(pw * 22.0, 4) * 0.18 + fbm(pw * 45.0, 3) * 0.05;
+
+        // 本島の標高組み立て
+        float hMain = 0.0;
+        if (mainMask > 0.001) {
+          // 海岸低地・平野ベース
+          float basePlain = mainMask * (1.2 + 1.6 * max(0.0, fbm(pw * 5.0, 3)));
+          // 西側平野は特に平坦で肥沃に保つ
+          basePlain = mix(basePlain, mainMask * (0.65 + 0.55 * fbm(pw * 7.0, 3)), westPlain * 0.75);
+
+          // 丘陵・山地（500m〜6,000m）
+          float hills = pow(mainMask, 1.35) * (4.5 + 8.5 * ridges);
+
+          // 高山帯・10,000m級山脈（6,000m〜10,000m）
+          float highRange = mountainBelt * (14.0 + 18.0 * ridges + fineDetail * 8.0);
+          float summit = mainPeakBoost * (15.0 + 11.0 * ridges + fineDetail * 5.0);
+
+          hMain = basePlain + hills * (0.45 + 0.55 * mountainBelt) + highRange + summit;
+          // 海岸線に向かって滑らかにゼロへ落とす
+          hMain *= smoothstep(0.0, 0.14, mainMask);
+        }
+
+        // 西諸島・東諸島の標高（最大1,200m〜2,200m級の緑豊かな島々）
+        float hWest = westIslands * (2.2 + 4.8 * ridges + fineDetail * 1.5);
+        float hEast = eastIslands * (1.4 + 3.2 * ridges + fineDetail * 1.2);
+
+        float landHeight = max(hMain, max(hWest, hEast));
+
+        // 海底地形（陸地がない場所は負の値にしてサンゴ礁・大陸棚・深海を表現）
+        float shelfMask = max(
+          smoothstep(1.38, 0.85, distMain),
+          max(wBand * 0.65, eBand * 0.65)
+        );
+        float seaFloor = -8.5 + shelfMask * 7.6 + fbm(pw * 8.0, 3) * 0.7;
+
+        return landHeight > 0.02 ? landHeight : min(-0.08, seaFloor);
+      }
+    `;
+
+    // ==========================================
+    // 3. 高精細テレインメッシュ＆バイオームシェーダー
+    // ==========================================
+    // 頂点密度を高めた平面ジオメトリ（768 x 768 分割 = 約118万ポリゴン）
+    const terrainGeo = new THREE.PlaneGeometry(360, 360, 768, 768);
+    terrainGeo.rotateX(-Math.PI / 2);
+
+    const terrainMat = new THREE.ShaderMaterial({
+      uniforms: uniforms,
+      vertexShader: /* glsl */`
+        uniform float uTime;
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        varying float vElev;
+        varying float vSlope;
+
+        ${terrainGLSL}
+
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          float h = getAtlantisElevation(worldPos.xz);
+          worldPos.y = h;
+
+          // 有限差分法による高精度法線計算（尾根と谷の陰影を鮮明に出す）
+          float eps = 0.28;
+          float hL = getAtlantisElevation(worldPos.xz - vec2(eps, 0.0));
+          float hR = getAtlantisElevation(worldPos.xz + vec2(eps, 0.0));
+          float hD = getAtlantisElevation(worldPos.xz - vec2(0.0, eps));
+          float hU = getAtlantisElevation(worldPos.xz + vec2(0.0, eps));
+
+          vec3 n = normalize(vec3(hL - hR, 2.0 * eps, hD - hU));
+
+          vWorldPos = worldPos.xyz;
+          vNormal = n;
+          vElev = h;
+          vSlope = 1.0 - n.y; // 0 = 平坦, 1 = 垂直崖
+
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `,
+      fragmentShader: /* glsl */`
+        uniform vec3 uSunDir;
+        uniform float uSnowFactor;
+        uniform float uShowContour;
+        uniform vec3 uCameraPos;
+
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        varying float vElev;
+        varying float vSlope;
+
+        ${terrainGLSL}
+
+        void main() {
+          vec2 xz = vWorldPos.xz;
+
+          // ピクセル単位のマイクロディテール法線摂動（岩肌や樹冠の凹凸感）
+          float micro1 = gnoise(xz * 3.8);
+          float micro2 = gnoise(xz * 14.0);
+          float micro3 = ridgedFbm(xz * 6.5, 3);
+          vec3 detailN = normalize(vNormal + vec3(micro1 * 0.09 + micro2 * 0.05, 0.0, micro2 * 0.09 - micro1 * 0.05));
+
+          // 標高（実スケール換算：38.0 -> 10,000m）
+          float meters = max(0.0, vElev * 263.15);
+
+          // -----------------------------------------
+          // バイオーム別カラーリング（海面下〜10,000m）
+          // -----------------------------------------
+          vec3 sandColor     = vec3(0.86, 0.81, 0.66); // 白砂のプライベートビーチ
+          vec3 reefFloor     = vec3(0.10, 0.55, 0.58); // 浅瀬のサンゴ礁海底
+          vec3 deepFloor     = vec3(0.01, 0.08, 0.18); // 深海底
+          vec3 plainGrass    = vec3(0.32, 0.54, 0.19); // 平野・農地・草原 (0〜500m)
+          vec3 denseForest   = vec3(0.09, 0.27, 0.10); // 広葉樹・針葉樹の深い森 (500〜3,500m)
+          vec3 alpineScrub   = vec3(0.28, 0.34, 0.18); // 亜高山帯の低木・苔
+          vec3 graniteRock   = vec3(0.34, 0.32, 0.30); // 花崗岩・急峻な岩肌
+          vec3 darkCliff     = vec3(0.17, 0.16, 0.16); // 暗い断崖・氷食谷の壁
+          vec3 snowColor     = vec3(0.96, 0.98, 1.00); // 万年雪・氷河
+
+          vec3 albedo = plainGrass;
+
+          if (vElev < 0.0) {
+            // 海底・サンゴ礁のグラデーション（水中の透過光と組み合わさる）
+            float shallow = smoothstep(-5.5, 0.0, vElev);
+            albedo = mix(deepFloor, reefFloor, shallow);
+            albedo = mix(albedo, sandColor, smoothstep(-0.6, 0.0, vElev));
+          } else {
+            // 1. 砂浜・海岸線 (0〜45m)
+            float beachMask = 1.0 - smoothstep(10.0, 55.0, meters);
+            // 急斜面では砂浜にならず岩礁になる
+            beachMask *= (1.0 - smoothstep(0.14, 0.32, vSlope));
+
+            // 2. 平野・海岸低地 (0〜500m) -> 森林 (500〜3,600m)
+            float forestNoise = fbm(xz * 0.45, 3) * 280.0;
+            float forestBlend = smoothstep(320.0, 950.0, meters + forestNoise);
+            // 樹冠の粒状テクスチャ
+            vec3 treeCanopy = mix(denseForest, denseForest * 1.45, smoothstep(-0.3, 0.5, micro2));
+            vec3 lowland = mix(plainGrass, plainGrass * vec3(1.12, 1.05, 0.85), smoothstep(-0.4, 0.4, micro1));
+            albedo = mix(lowland, treeCanopy, forestBlend);
+
+            // 3. 亜高山帯 (3,200〜4,800m)
+            float subAlpine = smoothstep(3000.0, 4400.0, meters + forestNoise * 0.8);
+            albedo = mix(albedo, alpineScrub, subAlpine);
+
+            // 4. 急斜面および高山帯の岩肌露出 (4,200m以上 or 急勾配)
+            float rockByAlt = smoothstep(4100.0, 5600.0, meters + micro3 * 600.0);
+            float rockBySlope = smoothstep(0.24, 0.48, vSlope + micro1 * 0.06);
+            float rockMask = clamp(max(rockByAlt, rockBySlope), 0.0, 1.0);
+            vec3 rockTex = mix(graniteRock, darkCliff, smoothstep(0.35, 0.75, vSlope + micro3 * 0.25));
+            albedo = mix(albedo, rockTex, rockMask);
+
+            // 5. 万年雪・氷河 (5,600m〜10,000m、斜面角度と日照方位を考慮)
+            float snowLine = (5650.0 / uSnowFactor) + micro3 * 550.0 - micro1 * 220.0;
+            // 急すぎる断崖には雪が積もりにくい（岩肌が黒くスジ状に残るリアル表現）
+            float maxSnowSlope = mix(0.46, 0.72, smoothstep(6500.0, 9500.0, meters));
+            float snowAccum = smoothstep(snowLine, snowLine + 950.0, meters)
+                            * (1.0 - smoothstep(maxSnowSlope - 0.14, maxSnowSlope + 0.06, vSlope));
+            albedo = mix(albedo, snowColor, clamp(snowAccum, 0.0, 1.0));
+
+            // 海岸の白砂ビーチを適用
+            albedo = mix(albedo, sandColor, beachMask);
+          }
+
+          // -----------------------------------------
+          // 等高線オーバーレイ（地図の等高線図モード）
+          // -----------------------------------------
+          if (uShowContour > 0.5 && vElev > 0.0) {
+            float interval = 500.0; // 500mごと
+            float line = abs(fract(meters / interval + 0.5) - 0.5) / fwidth(meters / interval);
+            float contourMask = 1.0 - min(line, 1.0);
+            float major = 1.0 - min(abs(fract(meters / 2000.0 + 0.5) - 0.5) / fwidth(meters / 2000.0), 1.0);
+            albedo = mix(albedo, vec3(1.0, 0.92, 0.4), contourMask * 0.45 + major * 0.45);
+          }
+
+          // -----------------------------------------
+          // 物理ベースライティング＆大気散乱フォグ
+          // -----------------------------------------
+          vec3 N = detailN;
+          vec3 L = normalize(uSunDir);
+          vec3 V = normalize(uCameraPos - vWorldPos);
+          vec3 H = normalize(L + V);
+
+          float NdotL = max(dot(N, L), 0.0);
+          // 太陽高度に応じた光色（低高度で暖色・夕焼け）
+          float sunHeight = clamp(L.y, 0.0, 1.0);
+          vec3 sunColor = mix(vec3(1.0, 0.52, 0.25), vec3(1.0, 0.97, 0.92), smoothstep(0.02, 0.35, sunHeight));
+          vec3 skyAmbient = mix(vec3(0.14, 0.18, 0.28), vec3(0.32, 0.48, 0.72), sunHeight);
+
+          // 簡易アンビエントオクルージョン（谷底ほど暗く、山頂ほど明るく）
+          float ao = clamp(0.55 + 0.45 * (vElev / 18.0) - vSlope * 0.2, 0.35, 1.15);
+
+          // 雪面のキラめき（スペキュラ）
+          float isSnow = smoothstep(0.85, 0.95, dot(albedo, vec3(0.333)));
+          float spec = pow(max(dot(N, H), 0.0), 48.0) * isSnow * 0.55;
+
+          vec3 color = albedo * (sunColor * NdotL * 1.35 + skyAmbient * ao) + sunColor * spec;
+
+          // 大気散乱（空気遠近法による霞み）
+          float dist = length(uCameraPos - vWorldPos);
+          float fogFactor = 1.0 - exp(-pow(dist * 0.00145, 2.0));
+          vec3 horizonColor = mix(vec3(0.55, 0.38, 0.32), vec3(0.58, 0.78, 0.96), smoothstep(0.02, 0.35, sunHeight));
+          color = mix(color, horizonColor, clamp(fogFactor, 0.0, 0.92));
+
+          gl_FragColor = vec4(color, 1.0);
+        }
+      `
+    });
+
+    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    scene.add(terrainMesh);
+
+    // ==========================================
+    // 4. リアルタイム海洋シェーダー（サンゴ礁透過・白波・フレネル反射）
+    // ==========================================
+    const waterGeo = new THREE.PlaneGeometry(1400, 1400, 320, 320);
+    waterGeo.rotateX(-Math.PI / 2);
+
+    const waterMat = new THREE.ShaderMaterial({
+      uniforms: uniforms,
+      transparent: true,
+      vertexShader: /* glsl */`
+        uniform float uTime;
+        uniform float uWaveAmp;
+        varying vec3 vWorldPos;
+        varying float vGroundElev;
+
+        ${terrainGLSL}
+
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          float groundH = getAtlantisElevation(worldPos.xz);
+          vGroundElev = groundH;
+
+          // 海岸付近は波が小さく、外洋はうねりが大きくなる
+          float depthFactor = clamp(-groundH / 3.0, 0.05, 1.0);
+          float t = uTime * 1.15;
+          float wave = (
+            sin(worldPos.x * 0.35 + worldPos.z * 0.25 + t) * 0.06 +
+            cos(worldPos.x * 0.62 - worldPos.z * 0.48 + t * 1.3) * 0.04
+          ) * uWaveAmp * depthFactor;
+
+          worldPos.y = wave;
+          vWorldPos = worldPos.xyz;
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `,
+      fragmentShader: /* glsl */`
+        uniform float uTime;
+        uniform vec3 uSunDir;
+        uniform float uWaveAmp;
+        uniform vec3 uCameraPos;
+
+        varying vec3 vWorldPos;
+        varying float vGroundElev;
+
+        ${terrainGLSL}
+
+        void main() {
+          // 陸地より高い部分は描画スキップ
+          if (vGroundElev > 0.03) discard;
+
+          vec2 xz = vWorldPos.xz;
+          float t = uTime * 0.9;
+
+          // 多層ファイングレイン波紋法線（きらめく海面）
+          vec2 uv1 = xz * 0.85 + vec2(t * 0.35, t * 0.22);
+          vec2 uv2 = xz * 2.30 + vec2(-t * 0.28, t * 0.41);
+          vec2 uv3 = xz * 6.40 + vec2(t * 0.50, -t * 0.35);
+
+          float n1 = gnoise(uv1);
+          float n2 = gnoise(uv2);
+          float n3 = gnoise(uv3);
+
+          vec3 waterN = normalize(vec3(
+            (n1 * 0.14 + n2 * 0.09 + n3 * 0.05) * uWaveAmp,
+            1.0,
+            (n2 * 0.14 - n1 * 0.09 + n3 * 0.05) * uWaveAmp
+          ));
+
+          // 水深に応じた色変化（サンゴ礁のターコイズ〜コバルトブルー〜深海紺碧）
+          float depth = max(0.0, -vGroundElev);
+          vec3 shallowTurquoise = vec3(0.08, 0.78, 0.76); // 東諸島・ラグーンの浅瀬
+          vec3 midBlue          = vec3(0.02, 0.32, 0.56); // 大陸棚の海
+          vec3 deepOcean        = vec3(0.01, 0.09, 0.24); // 外洋の深海
+
+          vec3 waterColor = mix(shallowTurquoise, midBlue, smoothstep(0.1, 2.2, depth));
+          waterColor = mix(waterColor, deepOcean, smoothstep(2.2, 7.5, depth));
+
+          // 海岸線の砕け波・白波フォーム（水深が浅い箇所にアニメーションする白波）
+          float shoreWave = sin(depth * 18.0 - uTime * 2.8 + n1 * 3.0);
+          float foamMask = smoothstep(0.45, 0.02, depth) * smoothstep(0.25, 0.85, shoreWave + n2 * 0.35);
+          // 外洋の白波（うねりの頂点）
+          float whitecap = smoothstep(0.68, 0.88, n1 * 0.6 + n2 * 0.4) * 0.25 * clamp(uWaveAmp, 0.0, 1.5);
+
+          // フレネル反射＆太陽光のスペキュラハイライト
+          vec3 V = normalize(uCameraPos - vWorldPos);
+          vec3 L = normalize(uSunDir);
+          vec3 H = normalize(L + V);
+
+          float fresnel = pow(1.0 - max(dot(V, waterN), 0.0), 4.0);
+          float sunHeight = clamp(L.y, 0.0, 1.0);
+          vec3 skyReflect = mix(vec3(0.65, 0.42, 0.35), vec3(0.48, 0.74, 0.98), smoothstep(0.02, 0.35, sunHeight));
+          vec3 sunColor = mix(vec3(1.0, 0.52, 0.25), vec3(1.0, 0.98, 0.94), smoothstep(0.02, 0.35, sunHeight));
+
+          float spec = pow(max(dot(waterN, H), 0.0), 260.0) * 2.4;
+
+          vec3 col = mix(waterColor, skyReflect, fresnel * 0.68);
+          col += sunColor * spec;
+          col = mix(col, vec3(0.95, 0.98, 1.0), clamp(foamMask * 0.85 + whitecap, 0.0, 1.0));
+
+          // 遠景フォグ
+          float dist = length(uCameraPos - vWorldPos);
+          float fogFactor = 1.0 - exp(-pow(dist * 0.00145, 2.0));
+          vec3 horizonColor = mix(vec3(0.55, 0.38, 0.32), vec3(0.58, 0.78, 0.96), smoothstep(0.02, 0.35, sunHeight));
+          col = mix(col, horizonColor, clamp(fogFactor, 0.0, 0.95));
+
+          // 浅瀬ほど透明にして海底の砂とサンゴ礁を透かす
+          float alpha = clamp(0.45 + depth * 0.35 + foamMask * 0.5 + fresnel * 0.3, 0.45, 0.98);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `
+    });
+
+    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    scene.add(waterMesh);
+
+    // ==========================================
+    // 5. 大気スカイドーム＆立体雲レイヤーシェーダー
+    // ==========================================
+    const skyGeo = new THREE.SphereGeometry(1100, 48, 32);
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: uniforms,
+      side: THREE.BackSide,
+      depthWrite: false,
+      vertexShader: /* glsl */`
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */`
+        uniform vec3 uSunDir;
+        uniform float uTime;
+        varying vec3 vWorldDir;
+
+        ${terrainGLSL}
+
+        void main() {
+          vec3 d = normalize(vWorldDir);
+          vec3 L = normalize(uSunDir);
+          float sunHeight = clamp(L.y, 0.0, 1.0);
+
+          vec3 zenithDay = vec3(0.12, 0.36, 0.76);
+          vec3 zenithSunset = vec3(0.08, 0.14, 0.34);
+          vec3 zenith = mix(zenithSunset, zenithDay, smoothstep(0.02, 0.35, sunHeight));
+
+          vec3 horizonDay = vec3(0.62, 0.81, 0.97);
+          vec3 horizonSunset = vec3(0.85, 0.46, 0.28);
+          vec3 horizon = mix(horizonSunset, horizonDay, smoothstep(0.02, 0.35, sunHeight));
+
+          float h = clamp(d.y, 0.0, 1.0);
+          vec3 sky = mix(horizon, zenith, pow(h, 0.55));
+
+          // 太陽ディスク＆散乱グロー
+          float sunCos = max(dot(d, L), 0.0);
+          sky += vec3(1.0, 0.85, 0.6) * pow(sunCos, 12.0) * 0.28;
+          sky += vec3(1.0, 0.96, 0.88) * pow(sunCos, 450.0) * 1.8;
+
+          // 高空の薄雲（鳥瞰図の雰囲気を演出）
+          if (d.y > 0.04) {
+            vec2 cloudUV = d.xz / (d.y + 0.18) * 1.8 + vec2(uTime * 0.008, uTime * 0.004);
+            float c = fbm(cloudUV * 2.5, 5);
+            float cloudMask = smoothstep(0.15, 0.65, c) * smoothstep(0.04, 0.25, d.y);
+            vec3 cloudCol = mix(vec3(0.95, 0.68, 0.52), vec3(1.0, 1.0, 1.0), smoothstep(0.02, 0.35, sunHeight));
+            sky = mix(sky, cloudCol, cloudMask * 0.42);
+          }
+
+          gl_FragColor = vec4(sky, 1.0);
+        }
+      `
+    });
+    scene.add(new THREE.Mesh(skyGeo, skyMat));
+
+    // ==========================================
+    // 6. UIコントロール＆カメラプリセット制御
+    // ==========================================
+    const sunElevInput = document.getElementById('sun-elev');
+    const sunAzimInput = document.getElementById('sun-azim');
+    const snowInput = document.getElementById('snow-level');
+    const waveInput = document.getElementById('wave-amp');
+    const contourInput = document.getElementById('contour-toggle');
+
+    function updateSun() {
+      const elev = THREE.MathUtils.degToRad(parseFloat(sunElevInput.value));
+      const azim = THREE.MathUtils.degToRad(parseFloat(sunAzimInput.value));
+      document.getElementById('val-sun').textContent = `${sunElevInput.value}°`;
+      document.getElementById('val-azim').textContent = `${sunAzimInput.value}°`;
+
+      uniforms.uSunDir.value.set(
+        Math.cos(elev) * Math.sin(azim),
+        Math.sin(elev),
+        Math.cos(elev) * Math.cos(azim)
+      ).normalize();
     }
-    float cloudMask = smoothstep(0.52, 0.85, c) * smoothstep(0.02, 0.25, rd.y);
-    vec3 cloudCol = mix(vec3(0.95, 0.65, 0.5), vec3(1.0, 0.98, 0.96), dayFactor);
-    sky = mix(sky, cloudCol, cloudMask * 0.45);
-  }
 
-  return sky;
-}
+    sunElevInput.addEventListener('input', updateSun);
+    sunAzimInput.addEventListener('input', updateSun);
+    updateSun();
 
-// ACES Filmic トーンマッピング
-vec3 aces(vec3 x) {
-  const float a = 2.51;
-  const float b = 0.03;
-  const float c = 2.43;
-  const float d = 0.59;
-  const float e = 0.14;
-  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-}
+    snowInput.addEventListener('input', () => {
+      uniforms.uSnowFactor.value = parseFloat(snowInput.value);
+      document.getElementById('val-snow').textContent = parseFloat(snowInput.value).toFixed(2);
+    });
 
-void main() {
-  vec2 uv = (gl_FragCoord.xy - 0.5 * u_res.xy) / u_res.y;
+    waveInput.addEventListener('input', () => {
+      uniforms.uWaveAmp.value = parseFloat(waveInput.value);
+      document.getElementById('val-wave').textContent = parseFloat(waveInput.value).toFixed(2);
+    });
 
-  // 太陽の方向ベクトル
-  float sunRad = radians(u_sunElev);
-  vec3 sunDir = normalize(vec3(0.65, sin(sunRad), -cos(sunRad)));
+    contourInput.addEventListener('change', () => {
+      uniforms.uShowContour.value = contourInput.checked ? 1.0 : 0.0;
+    });
 
-  // カメラ位置と視線ベクトル
-  float yaw = u_camRot.x;
-  float pitch = clamp(u_camRot.y, 0.06, 0.85);
-  vec3 target = vec3(0.0, 55.0, 0.0);
-  vec3 ro = target + vec3(
-    sin(yaw) * cos(pitch),
-    sin(pitch),
-    cos(yaw) * cos(pitch)
-  ) * u_camDist;
-
-  // カメラが地面にめり込まないよう保護
-  float groundAtCam = mapLow(ro.xz) + 12.0;
-  if (ro.y < groundAtCam) ro.y = groundAtCam;
-
-  vec3 ww = normalize(target - ro);
-  vec3 uu = normalize(cross(ww, vec3(0.0, 1.0, 0.0)));
-  vec3 vv = normalize(cross(uu, ww));
-  vec3 rd = normalize(uv.x * uu + uv.y * vv + 1.55 * ww);
-
-  // レイマーチング
-  float t = 1.0;
-  float tmax = 2200.0;
-  bool hit = false;
-
-  for (int i = 0; i < 220; i++) {
-    vec3 p = ro + rd * t;
-    float h = p.y - mapLow(p.xz);
-    if (h < 0.0015 * t) {
-      hit = true;
-      break;
-    }
-    t += h * 0.48; // 急峻な尾根を突き抜けないよう安全係数を設定
-    if (t > tmax) break;
-  }
-
-  vec3 skyCol = getSkyColor(rd, sunDir);
-  vec3 col = skyCol;
-
-  if (hit) {
-    vec3 pos = ro + rd * t;
-    vec3 nor = calcNormal(pos, t);
-
-    // マテリアル計算（岩・草木・積雪のブレンド）
-    float slope = nor.y; // 1.0 = 平坦, 0.0 = 垂直の崖
-    float altitude = pos.y;
-    float detailNoise = noised(pos.xz * 0.15).x * 0.6 + noised(pos.xz * 0.6).x * 0.4;
-
-    // 1. 花崗岩・玄武岩の岩肌ベース（地層風の縞模様付き）
-    float strata = sin(altitude * 0.35 + detailNoise * 4.0) * 0.5 + 0.5;
-    vec3 rockDark = vec3(0.11, 0.11, 0.12);
-    vec3 rockLight = vec3(0.28, 0.26, 0.24);
-    vec3 rockCol = mix(rockDark, rockLight, strata * 0.6 + detailNoise * 0.4);
-
-    // 2. 標高の低い緩斜面の高山植物・針葉樹林帯
-    float treeLine = smoothstep(55.0, 15.0, altitude + detailNoise * 18.0);
-    float flatEnoughForTrees = smoothstep(0.62, 0.85, slope);
-    vec3 forestCol = mix(vec3(0.05, 0.09, 0.04), vec3(0.11, 0.16, 0.07), detailNoise);
-    vec3 baseSurface = mix(rockCol, forestCol, treeLine * flatEnoughForTrees);
-
-    // 3. 積雪（標高が高く、かつ傾斜が緩やかな場所に積もる）
-    float snowHeightMask = smoothstep(35.0 / u_snowAmount, 95.0 / u_snowAmount, altitude + detailNoise * 22.0);
-    float snowSlopeMask = smoothstep(0.52 - (u_snowAmount - 1.0) * 0.1, 0.76, slope + (detailNoise - 0.5) * 0.15);
-    float snowMask = clamp(snowHeightMask * snowSlopeMask, 0.0, 1.0);
-
-    vec3 snowCol = vec3(0.92, 0.95, 0.99);
-    vec3 albedo = mix(baseSurface, snowCol, snowMask);
-
-    // ライティング計算
-    float sunDiff = clamp(dot(nor, sunDir), 0.0, 1.0);
-    float shadow = 1.0;
-    if (sunDiff > 0.001) {
-      shadow = calcSoftShadow(pos + nor * 0.5, sunDir, 1.0, 400.0);
+    // カメラプリセットアニメーション
+    let camAnim = null;
+    function flyTo(pos, target) {
+      camAnim = {
+        startPos: camera.position.clone(),
+        endPos: new THREE.Vector3(...pos),
+        startTarget: controls.target.clone(),
+        endTarget: new THREE.Vector3(...target),
+        progress: 0
+      };
     }
 
-    // 太陽光の色温度（低高度でオレンジ色、高高度で白色）
-    float dayFactor = smoothstep(0.0, 0.35, sunDir.y);
-    vec3 sunColor = mix(vec3(1.0, 0.52, 0.22), vec3(1.0, 0.96, 0.88), dayFactor) * 2.6;
+    document.getElementById('cam-overview').addEventListener('click', () => flyTo([0, 270, 55], [0, 0, 0]));
+    document.getElementById('cam-bird').addEventListener('click', () => flyTo([-145, 115, 195], [0, 6, 0]));
+    document.getElementById('cam-peak').addEventListener('click', () => flyTo([-42, 58, -18], [12, 26, -24]));
+    document.getElementById('cam-islands').addEventListener('click', () => flyTo([115, 48, 85], [55, 1, 15]));
 
-    // 空からの環境光（AO風の上向き法線バイアス）
-    float skyDiff = clamp(0.5 + 0.5 * nor.y, 0.0, 1.0);
-    vec3 skyAmbient = mix(vec3(0.15, 0.20, 0.32), vec3(0.32, 0.48, 0.72), dayFactor) * 0.65;
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
 
-    // 地面からの照り返し（バウンスライト）
-    float bounceDiff = clamp(0.5 - 0.5 * nor.y, 0.0, 1.0);
-    vec3 bounceLight = vec3(0.14, 0.12, 0.10) * 0.4;
+    // ==========================================
+    // 7. レンダリングループ
+    // ==========================================
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+      uniforms.uTime.value += dt;
 
-    // 雪のキラメキ（スペキュラ反射）
-    vec3 hal = normalize(sunDir - rd);
-    float spec = pow(max(dot(nor, hal), 0.0), 32.0) * snowMask * sunDiff * shadow;
+      if (camAnim) {
+        camAnim.progress = Math.min(1, camAnim.progress + dt * 1.4);
+        const ease = 1 - Math.pow(1 - camAnim.progress, 3);
+        camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+        controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
+        if (camAnim.progress >= 1) camAnim = null;
+      }
 
-    vec3 lin = sunColor * sunDiff * shadow;
-    lin += skyAmbient * skyDiff;
-    lin += bounceLight * bounceDiff;
-
-    col = albedo * lin + vec3(1.0, 0.95, 0.9) * spec * 0.6;
-
-    // 空気遠近法（距離に応じた大気散乱フォグ）
-    float fogFactor = 1.0 - exp(-t * 0.00075);
-    // 谷底の朝霧・雲海効果
-    float valleyMist = smoothstep(45.0, -25.0, pos.y) * (1.0 - exp(-t * 0.0015));
-    float totalFog = clamp(max(fogFactor, valleyMist * 0.75), 0.0, 1.0);
-
-    vec3 fogColor = mix(skyCol, mix(vec3(0.85, 0.65, 0.55), vec3(0.75, 0.84, 0.94), dayFactor), 0.5);
-    col = mix(col, fogColor, totalFog);
-  }
-
-  // トーンマッピング & ガンマ補正
-  col = aces(col);
-  col = pow(col, vec3(1.0 / 2.2));
-
-  fragColor = vec4(col, 1.0);
-}
-</script>
-
-<script>
-const canvas = document.getElementById('glcanvas');
-const gl = canvas.getContext('webgl2');
-
-if (!gl) {
-  alert('お使いのブラウザはWebGL2に対応していません。');
-}
-
-function createShader(gl, type, source) {
-  const s = gl.createShader(type);
-  gl.shaderSource(s, source);
-  gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-    console.error(gl.getShaderInfoLog(s));
-    gl.deleteShader(s);
-    return null;
-  }
-  return s;
-}
-
-const vs = createShader(gl, gl.VERTEX_SHADER, document.getElementById('vs').textContent);
-const fs = createShader(gl, gl.FRAGMENT_SHADER, document.getElementById('fs').textContent);
-
-const prog = gl.createProgram();
-gl.attachShader(prog, vs);
-gl.attachShader(prog, fs);
-gl.linkProgram(prog);
-gl.useProgram(prog);
-
-// フルスクリーンクワッド
-const buf = gl.createBuffer();
-gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
-const posLoc = gl.getAttribLocation(prog, 'a_pos');
-gl.enableVertexAttribArray(posLoc);
-gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
-
-// Uniformロケーション
-const uRes = gl.getUniformLocation(prog, 'u_res');
-const uTime = gl.getUniformLocation(prog, 'u_time');
-const uCamRot = gl.getUniformLocation(prog, 'u_camRot');
-const uCamDist = gl.getUniformLocation(prog, 'u_camDist');
-const uSunElev = gl.getUniformLocation(prog, 'u_sunElev');
-const uSnowAmount = gl.getUniformLocation(prog, 'u_snowAmount');
-
-// カメラ・UI状態
-let camRot = { x: 0.6, y: 0.24 };
-let targetRot = { x: 0.6, y: 0.24 };
-let camDist = 360.0;
-let targetDist = 360.0;
-let isDragging = false;
-let lastMouse = { x: 0, y: 0 };
-
-const sunInput = document.getElementById('sun');
-const snowInput = document.getElementById('snow');
-const resInput = document.getElementById('res');
-
-sunInput.addEventListener('input', () => {
-  document.getElementById('val-sun').textContent = sunInput.value + '°';
-});
-snowInput.addEventListener('input', () => {
-  document.getElementById('val-snow').textContent = parseFloat(snowInput.value).toFixed(2);
-});
-resInput.addEventListener('input', () => {
-  document.getElementById('val-res').textContent = resInput.value + 'x';
-  resize();
-});
-
-// マウス操作
-canvas.addEventListener('mousedown', e => {
-  isDragging = true;
-  lastMouse = { x: e.clientX, y: e.clientY };
-});
-window.addEventListener('mouseup', () => isDragging = false);
-window.addEventListener('mousemove', e => {
-  if (!isDragging) return;
-  const dx = e.clientX - lastMouse.x;
-  const dy = e.clientY - lastMouse.y;
-  targetRot.x -= dx * 0.005;
-  targetRot.y = Math.max(0.06, Math.min(0.85, targetRot.y + dy * 0.004));
-  lastMouse = { x: e.clientX, y: e.clientY };
-});
-canvas.addEventListener('wheel', e => {
-  e.preventDefault();
-  targetDist = Math.max(120.0, Math.min(850.0, targetDist + e.deltaY * 0.25));
-}, { passive: false });
-
-// タッチ操作対応
-canvas.addEventListener('touchstart', e => {
-  if (e.touches.length === 1) {
-    isDragging = true;
-    lastMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-  }
-});
-window.addEventListener('touchend', () => isDragging = false);
-window.addEventListener('touchmove', e => {
-  if (!isDragging || e.touches.length !== 1) return;
-  const dx = e.touches[0].clientX - lastMouse.x;
-  const dy = e.touches[0].clientY - lastMouse.y;
-  targetRot.x -= dx * 0.006;
-  targetRot.y = Math.max(0.06, Math.min(0.85, targetRot.y + dy * 0.005));
-  lastMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-});
-
-function resize() {
-  const scale = parseFloat(resInput.value);
-  const dpr = Math.min(window.devicePixelRatio || 1, 2) * scale;
-  canvas.width = Math.floor(window.innerWidth * dpr);
-  canvas.height = Math.floor(window.innerHeight * dpr);
-  gl.viewport(0, 0, canvas.width, canvas.height);
-}
-window.addEventListener('resize', resize);
-resize();
-
-function render(now) {
-  // カメラの慣性補間
-  camRot.x += (targetRot.x - camRot.x) * 0.1;
-  camRot.y += (targetRot.y - camRot.y) * 0.1;
-  camDist += (targetDist - camDist) * 0.1;
-
-  gl.uniform2f(uRes, canvas.width, canvas.height);
-  gl.uniform1f(uTime, now * 0.001);
-  gl.uniform2f(uCamRot, camRot.x, camRot.y);
-  gl.uniform1f(uCamDist, camDist);
-  gl.uniform1f(uSunElev, parseFloat(sunInput.value));
-  gl.uniform1f(uSnowAmount, parseFloat(snowInput.value));
-
-  gl.drawArrays(gl.TRIANGLES, 0, 6);
-  requestAnimationFrame(render);
-}
-requestAnimationFrame(render);
-</script>
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
 </body>
 </html>
