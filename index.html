@@ -35,7 +35,7 @@
       <p>ファイルはブラウザ内で処理され、外部サーバーには送信されません。</p>
 
       <div class="controls">
-        <input id="skp-input" type="file" accept=".skp" />
+        <input id="skp-input" type="file" accept=".skp,application/vnd.sketchup.skp,*/*" />
         <button id="convert-btn" type="button" disabled>GLBに変換してダウンロード</button>
       </div>
 
@@ -53,9 +53,26 @@
       let selectedFile = null;
 
       fileInput.addEventListener('change', () => {
-        selectedFile = fileInput.files?.[0] ?? null;
-        convertBtn.disabled = !selectedFile;
-        statusEl.textContent = selectedFile ? `選択中: ${selectedFile.name}` : '';
+        const file = fileInput.files?.[0] ?? null;
+
+        if (!file) {
+          selectedFile = null;
+          convertBtn.disabled = true;
+          statusEl.textContent = '';
+          return;
+        }
+
+        if (!file.name.toLowerCase().endsWith('.skp')) {
+          selectedFile = null;
+          convertBtn.disabled = true;
+          fileInput.value = '';
+          statusEl.textContent = `「${file.name}」は .skp ファイルではありません。.skp を選択してください。`;
+          return;
+        }
+
+        selectedFile = file;
+        convertBtn.disabled = false;
+        statusEl.textContent = `選択中: ${selectedFile.name}`;
       });
 
       convertBtn.addEventListener('click', async () => {
