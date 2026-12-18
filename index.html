@@ -1,113 +1,1411 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ja">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SKP to GLB Converter</title>
-    <style>
-      body {
-        font-family: system-ui, -apple-system, sans-serif;
-        max-width: 640px;
-        margin: 40px auto;
-        padding: 0 16px;
-        line-height: 1.6;
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Deep Shaft // 3D Underground Mine Simulation</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #050507; color: #e8e2d5;
+    font-family: 'Segoe UI', 'Hiragino Kaku Gothic ProN', 'Meiryo', system-ui, sans-serif;
+  }
+  #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+
+  #hud {
+    position: fixed; inset: 0; pointer-events: none; z-index: 10;
+  }
+  #crosshair {
+    position: absolute; left: 50%; top: 50%;
+    width: 6px; height: 6px; margin: -3px 0 0 -3px;
+    border-radius: 50%; background: rgba(255, 224, 170, 0.55);
+    box-shadow: 0 0 6px rgba(255, 190, 110, 0.5);
+  }
+  #top-bar {
+    position: absolute; top: 16px; left: 18px; right: 18px;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+  }
+  .panel {
+    background: rgba(12, 11, 10, 0.72);
+    border: 1px solid rgba(255, 200, 130, 0.16);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12px; line-height: 1.55;
+    letter-spacing: 0.03em;
+  }
+  .title-badge { font-weight: 700; font-size: 13px; color: #ffcf87; letter-spacing: 0.08em; }
+  .sub-info { color: #b8b0a2; font-size: 11px; }
+  .controls-hint { text-align: right; color: #cfc7b8; font-size: 11px; }
+  .key {
+    display: inline-block; padding: 1px 5px; margin: 0 1px;
+    background: rgba(255, 215, 160, 0.12);
+    border: 1px solid rgba(255, 215, 160, 0.28);
+    border-radius: 4px; font-family: monospace; font-size: 10.5px; color: #ffdfa8;
+  }
+
+  #prompt-msg {
+    position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%);
+    background: rgba(14, 12, 10, 0.82);
+    border: 1px solid rgba(255, 195, 110, 0.35);
+    color: #ffe5b8; padding: 7px 14px; border-radius: 999px;
+    font-size: 12px; opacity: 0; transition: opacity 0.2s ease;
+    white-space: nowrap;
+  }
+  #prompt-msg.visible { opacity: 1; }
+
+  #overlay {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at center, rgba(16, 13, 10, 0.68) 0%, rgba(4, 4, 6, 0.92) 100%);
+    backdrop-filter: blur(5px);
+    transition: opacity 0.35s ease;
+  }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+  .card {
+    max-width: 480px; width: 92%;
+    background: rgba(17, 15, 13, 0.92);
+    border: 1px solid rgba(255, 196, 120, 0.25);
+    border-radius: 14px; padding: 26px 28px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.85);
+  }
+  .card h1 { font-size: 20px; color: #ffd494; letter-spacing: 0.06em; margin-bottom: 6px; }
+  .card p { font-size: 13px; color: #c7bfb0; line-height: 1.65; margin-bottom: 16px; }
+  .spec-list {
+    list-style: none; font-size: 12px; color: #ded7c8;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 12px 0; margin-bottom: 18px;
+  }
+  .spec-list li { margin: 5px 0; }
+  .spec-list strong { color: #ffbe6b; font-weight: 600; }
+  #start-btn {
+    width: 100%; padding: 12px 18px;
+    font-size: 14px; font-weight: 700; letter-spacing: 0.06em;
+    color: #16110b; background: linear-gradient(135deg, #ffcf82, #e5933a);
+    border: none; border-radius: 8px; cursor: pointer;
+    box-shadow: 0 6px 24px rgba(229, 147, 58, 0.35);
+    transition: transform 0.12s ease, filter 0.15s ease;
+  }
+  #start-btn:hover { filter: brightness(1.07); transform: translateY(-1px); }
+  #start-btn:active { transform: translateY(0); }
+
+  /* Touch controls for mobile / tablet */
+  #touch-ui {
+    display: none; position: fixed; inset: 0; z-index: 15; pointer-events: none;
+  }
+  @media (pointer: coarse) {
+    #touch-ui { display: block; }
+    .controls-hint { display: none; }
+  }
+  #joy-zone {
+    position: absolute; left: 22px; bottom: 24px;
+    width: 124px; height: 124px; border-radius: 50%;
+    background: rgba(255, 215, 165, 0.08);
+    border: 1px solid rgba(255, 215, 165, 0.24);
+    pointer-events: auto; touch-action: none;
+  }
+  #joy-knob {
+    position: absolute; left: 42px; top: 42px;
+    width: 40px; height: 40px; border-radius: 50%;
+    background: rgba(255, 205, 135, 0.42);
+    border: 1px solid rgba(255, 230, 190, 0.7);
+  }
+  #look-zone {
+    position: absolute; right: 0; top: 0; width: 58%; height: 100%;
+    pointer-events: auto; touch-action: none;
+  }
+  #action-btns {
+    position: absolute; right: 20px; bottom: 26px;
+    display: flex; flex-direction: column; gap: 10px;
+    pointer-events: auto;
+  }
+  .t-btn {
+    padding: 10px 14px; border-radius: 8px;
+    background: rgba(18, 15, 12, 0.78);
+    border: 1px solid rgba(255, 205, 135, 0.35);
+    color: #ffe3b3; font-size: 12px; font-weight: 600;
+  }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="canvas-container"></div>
+
+<div id="hud">
+  <div id="top-bar">
+    <div class="panel">
+      <div class="title-badge">DEEP SHAFT // LEVEL -420m</div>
+      <div class="sub-info" id="telemetry">POS: 0.0, 0.0 | LAMP: ON | FPS: --</div>
+    </div>
+    <div class="panel controls-hint">
+      <div><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> / <span class="key">矢印</span> 歩行 &nbsp;|&nbsp; <span class="key">Shift</span> 駆足</div>
+      <div><span class="key">マウスドラッグ</span> または <span class="key">ポインタロック</span> 視点回転</div>
+      <div><span class="key">F</span> ヘルメットライト切替 &nbsp;|&nbsp; <span class="key">E</span> ランタン点灯/消灯</div>
+    </div>
+  </div>
+  <div id="crosshair"></div>
+  <div id="prompt-msg"></div>
+</div>
+
+<div id="touch-ui">
+  <div id="joy-zone"><div id="joy-knob"></div></div>
+  <div id="look-zone"></div>
+  <div id="action-btns">
+    <button class="t-btn" id="btn-lamp">ライト切替 (F)</button>
+    <button class="t-btn" id="btn-lantern">ランタン (E)</button>
+  </div>
+</div>
+
+<div id="overlay">
+  <div class="card">
+    <h1>DEEP SHAFT — 地下坑道シミュレーション</h1>
+    <p>カスタムGLSLシェーダー、手続き型法線・ラフネス・鉱脈発光マップ、ACESToneMappingと動的ライティングで構築した地下鉱山です。</p>
+    <ul class="spec-list">
+      <li><strong>カスタムGLSLシェーダー:</strong> 岩盤のトリ planar 侵食凹凸・湿潤光沢・金/銅/水晶の鉱脈エミッシブ・坑道内の浮遊粉塵＆水滴</li>
+      <li><strong>坑道構造:</strong> 木組み支保工、トロッコ軌道と鉱車、壁掛けランタン、水たまり反射、地下空洞（大採掘場）</li>
+      <li><strong>視点＆移動:</strong> ドラッグまたはクリック視点回転 + WASD歩行（壁・柱・鉱車との衝突判定付き）</li>
+    </ul>
+    <button id="start-btn">坑道へ入る（探索開始）</button>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+// ============================================================================
+// 1. 擬似乱数 & 手続き型 PBR テクスチャ生成（岩盤・木材・金属・水たまり）
+// ============================================================================
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function() {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash2(x, y, seed = 1337) {
+  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function valueNoise2D(x, y, period, seed) {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const xf = x - xi;
+  const yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+
+  const wrap = (k) => ((k % period) + period) % period;
+  const x0 = wrap(xi), x1 = wrap(xi + 1);
+  const y0 = wrap(yi), y1 = wrap(yi + 1);
+
+  const a = hash2(x0, y0, seed);
+  const b = hash2(x1, y0, seed);
+  const c = hash2(x0, y1, seed);
+  const d = hash2(x1, y1, seed);
+
+  return (a + (b - a) * u) + ((c - a) + (d - b - c + a) * u) * v;
+}
+
+function fbmTileable(u, v, baseFreq, octaves, seed) {
+  let sum = 0, amp = 0.5, norm = 0;
+  let freq = baseFreq;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * valueNoise2D(u * freq, v * freq, freq, seed + i * 97);
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2;
+  }
+  return sum / norm;
+}
+
+function heightToNormalCanvas(heightData, size, strength) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+
+  const idx = (x, y) => (((y % size) + size) % size) * size + (((x % size) + size) % size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const hL = heightData[idx(x - 1, y)];
+      const hR = heightData[idx(x + 1, y)];
+      const hD = heightData[idx(x, y - 1)];
+      const hU = heightData[idx(x, y + 1)];
+
+      const nx = (hL - hR) * strength;
+      const ny = (hD - hU) * strength;
+      const nz = 1.0;
+      const len = Math.hypot(nx, ny, nz);
+
+      const p = (y * size + x) * 4;
+      d[p]     = Math.round(((nx / len) * 0.5 + 0.5) * 255);
+      d[p + 1] = Math.round(((ny / len) * 0.5 + 0.5) * 255);
+      d[p + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
+      d[p + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+function createWoodTextures() {
+  const size = 512;
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = albedoCanvas.height = size;
+  const aCtx = albedoCanvas.getContext('2d');
+  const aImg = aCtx.createImageData(size, size);
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d');
+  const rImg = rCtx.createImageData(size, size);
+
+  const heights = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const warp = fbmTileable(u, v, 4, 4, 511) * 0.22;
+      const rings = Math.sin((v * 18.0 + warp * 14.0) * Math.PI * 2.0) * 0.5 + 0.5;
+      const grain = fbmTileable(u * 0.5, v * 4.0, 8, 3, 907);
+      const h = rings * 0.65 + grain * 0.35;
+      heights[y * size + x] = h;
+
+      // 湿った古材（ダークオーク〜チーク）
+      const r = 46 + h * 48 - grain * 12;
+      const g = 29 + h * 30 - grain * 8;
+      const b = 17 + h * 16 - grain * 5;
+
+      const p = (y * size + x) * 4;
+      aImg.data[p] = Math.max(0, Math.min(255, r));
+      aImg.data[p + 1] = Math.max(0, Math.min(255, g));
+      aImg.data[p + 2] = Math.max(0, Math.min(255, b));
+      aImg.data[p + 3] = 255;
+
+      const rough = Math.max(0.35, Math.min(0.95, 0.86 - h * 0.25 + grain * 0.12));
+      const rv = Math.round(rough * 255);
+      rImg.data[p] = rImg.data[p + 1] = rImg.data[p + 2] = rv;
+      rImg.data[p + 3] = 255;
+    }
+  }
+
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  const map = new THREE.CanvasTexture(albedoCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const normalMap = heightToNormalCanvas(heights, size, 3.2);
+  return { map, roughnessMap, normalMap };
+}
+
+function createMetalTextures() {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const heights = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size, v = y / size;
+      const n = fbmTileable(u, v, 8, 4, 2221);
+      const pit = valueNoise2D(u * 32, v * 32, 32, 3331);
+      const rust = n > 0.58 && pit > 0.45 ? 1.0 : 0.0;
+      heights[y * size + x] = n * 0.7 + pit * 0.3 - rust * 0.25;
+
+      const p = (y * size + x) * 4;
+      // 錆と油分を帯びた鉄
+      img.data[p]     = rust > 0.5 ? 112 : Math.round(58 + n * 35);
+      img.data[p + 1] = rust > 0.5 ? 52  : Math.round(60 + n * 35);
+      img.data[p + 2] = rust > 0.5 ? 28  : Math.round(66 + n * 38);
+      img.data[p + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  const normalMap = heightToNormalCanvas(heights, size, 2.5);
+  return { map, normalMap };
+}
+
+// ============================================================================
+// 2. カスタム GLSL シェーダー：極限リアル岩盤・鉱脈・湿潤反射シェーダー
+// ============================================================================
+function createRockShaderMaterial(uniformsShared) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: uniformsShared.uTime,
+      uCamPos: uniformsShared.uCamPos,
+      uTorchPos: uniformsShared.uTorchPos,
+      uTorchDir: uniformsShared.uTorchDir,
+      uTorchOn: uniformsShared.uTorchOn,
+      uLanternPositions: uniformsShared.uLanternPositions,
+      uLanternColors: uniformsShared.uLanternColors,
+      uLanternIntensities: uniformsShared.uLanternIntensities,
+      uFogColor: uniformsShared.uFogColor,
+      uFogDensity: uniformsShared.uFogDensity,
+    },
+    vertexShader: /* glsl */`
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+
+      void main() {
+        vLocalPos = position;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
       }
-      .controls {
-        display: flex;
-        gap: 12px;
-        align-items: center;
-        flex-wrap: wrap;
-        margin: 20px 0;
+    `,
+    fragmentShader: /* glsl */`
+      precision highp float;
+
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying vec3 vLocalPos;
+
+      uniform float uTime;
+      uniform vec3 uCamPos;
+      uniform vec3 uTorchPos;
+      uniform vec3 uTorchDir;
+      uniform float uTorchOn;
+      uniform vec3 uLanternPositions[6];
+      uniform vec3 uLanternColors[6];
+      uniform float uLanternIntensities[6];
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+
+      // 高速3Dハッシュ＆バリューノイズ
+      float hash31(vec3 p) {
+        p = fract(p * 0.1031);
+        p += dot(p, p.yzx + 33.33);
+        return fract((p.x + p.y) * p.z);
       }
-      button {
-        padding: 8px 16px;
-        cursor: pointer;
+
+      float noise3(vec3 x) {
+        vec3 i = floor(x);
+        vec3 f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+
+        return mix(
+          mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+              mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+              mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
+          f.z
+        );
       }
-      #status {
-        color: #333;
-        white-space: pre-wrap;
+
+      float fbm3(vec3 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise3(p);
+          p = p * 2.07 + vec3(13.1, 7.7, 5.3);
+          a *= 0.5;
+        }
+        return v;
       }
-    </style>
-  </head>
-  <body>
-    <main>
-      <h1>SKP → GLB 変換ツール</h1>
-      <p>ファイルはブラウザ内で処理され、外部サーバーには送信されません。</p>
 
-      <div class="controls">
-        <input id="skp-input" type="file" accept=".skp,application/vnd.sketchup.skp,*/*" />
-        <button id="convert-btn" type="button" disabled>GLBに変換してダウンロード</button>
-      </div>
+      // 亀裂（リッジノイズ）
+      float ridge3(vec3 p) {
+        float n = 1.0 - abs(noise3(p) * 2.0 - 1.0);
+        return pow(clamp(n, 0.0, 1.0), 3.0);
+      }
 
-      <p id="status"></p>
-    </main>
+      // 法線摂動（微小な岩肌・層理・亀裂の凹凸）
+      vec3 perturbNormal(vec3 p, vec3 N, float scale) {
+        float eps = 0.04;
+        float h0 = fbm3(p * scale) * 0.65 + ridge3(p * scale * 2.4) * 0.35;
+        float hx = fbm3((p + vec3(eps, 0.0, 0.0)) * scale) * 0.65 + ridge3((p + vec3(eps, 0.0, 0.0)) * scale * 2.4) * 0.35;
+        float hy = fbm3((p + vec3(0.0, eps, 0.0)) * scale) * 0.65 + ridge3((p + vec3(0.0, eps, 0.0)) * scale * 2.4) * 0.35;
+        float hz = fbm3((p + vec3(0.0, 0.0, eps)) * scale) * 0.65 + ridge3((p + vec3(0.0, 0.0, eps)) * scale * 2.4) * 0.35;
 
-    <script type="module">
-      // ※ 利用するバージョンのESM配信URL・エクスポート名・引数に合わせて調整してください
-      import { SkpFile, toGLB } from 'https://esm.sh/openskp';
+        vec3 grad = vec3(hx - h0, hy - h0, hz - h0) / eps;
+        // サーフェス接線成分のみ抽出
+        vec3 surfGrad = grad - N * dot(grad, N);
+        return normalize(N - surfGrad * 0.14);
+      }
 
-      const fileInput = document.getElementById('skp-input');
-      const convertBtn = document.getElementById('convert-btn');
-      const statusEl = document.getElementById('status');
+      // GGX / Blinn-Phongハイブリッド鏡面反射
+      vec3 calcLight(vec3 pos, vec3 N, vec3 V, vec3 albedo, float roughness, vec3 lPos, vec3 lCol, float lInt, float spotCos) {
+        vec3 toL = lPos - pos;
+        float dist = length(toL);
+        vec3 L = toL / max(dist, 0.0001);
 
-      let selectedFile = null;
+        float NdotL = max(dot(N, L), 0.0);
+        if (NdotL <= 0.0) return vec3(0.0);
 
-      fileInput.addEventListener('change', () => {
-        const file = fileInput.files?.[0] ?? null;
-
-        if (!file) {
-          selectedFile = null;
-          convertBtn.disabled = true;
-          statusEl.textContent = '';
-          return;
+        float atten = lInt / (1.0 + 0.14 * dist + 0.09 * dist * dist);
+        if (spotCos > -0.99) {
+          float cosAngle = dot(-L, normalize(uTorchDir));
+          float spot = smoothstep(spotCos, spotCos + 0.14, cosAngle);
+          atten *= spot;
         }
 
-        if (!file.name.toLowerCase().endsWith('.skp')) {
-          selectedFile = null;
-          convertBtn.disabled = true;
-          fileInput.value = '';
-          statusEl.textContent = `「${file.name}」は .skp ファイルではありません。.skp を選択してください。`;
-          return;
+        vec3 H = normalize(L + V);
+        float shininess = mix(180.0, 10.0, roughness);
+        float spec = pow(max(dot(N, H), 0.0), shininess) * (1.0 - roughness * 0.65);
+
+        vec3 diff = albedo * NdotL;
+        vec3 spc = mix(vec3(0.85, 0.88, 0.95), albedo, 0.25) * spec * 0.65;
+        return (diff + spc) * lCol * atten;
+      }
+
+      void main() {
+        vec3 p = vWorldPos;
+        vec3 baseN = normalize(vWorldNormal);
+
+        // 層理（堆積・変成の縞）と岩肌のフラクタル
+        float strata = sin(p.y * 5.2 + fbm3(p * 1.4) * 3.5) * 0.5 + 0.5;
+        float macroRock = fbm3(p * 0.85);
+        float microRock = fbm3(p * 5.5);
+        float crack = ridge3(p * 1.9 + vec3(macroRock * 1.6));
+
+        vec3 N = perturbNormal(p, baseN, 2.2);
+
+        // 岩盤の基本色（玄武岩・粘板岩・鉄分を含んだ暗灰褐）
+        vec3 slateDark = vec3(0.065, 0.062, 0.058);
+        vec3 rockWarm  = vec3(0.145, 0.118, 0.092);
+        vec3 rockCool  = vec3(0.085, 0.092, 0.105);
+
+        vec3 albedo = mix(slateDark, rockWarm, strata * 0.55 + macroRock * 0.45);
+        albedo = mix(albedo, rockCool, smoothstep(0.45, 0.8, microRock) * 0.4);
+        albedo *= mix(0.45, 1.15, crack); // 亀裂を暗く沈める
+
+        // 床面は湿気と泥・水たまり
+        float isFloor = smoothstep(0.55, 0.95, baseN.y);
+        float puddleMask = isFloor * smoothstep(0.52, 0.76, fbm3(vec3(p.x * 0.42, 0.0, p.z * 0.42) + 4.2));
+        // 滴り落ちる水滴の波紋（床面）
+        float ripple = sin(length(fract(p.xz * 1.35) - 0.5) * 42.0 - uTime * 7.0) * 0.5 + 0.5;
+        puddleMask = clamp(puddleMask + isFloor * ripple * 0.06, 0.0, 1.0);
+
+        // 壁面・天井の湿潤度
+        float wetness = clamp(puddleMask * 0.95 + (1.0 - isFloor) * smoothstep(0.45, 0.85, fbm3(p * 1.7 + 9.1)) * 0.55, 0.0, 1.0);
+        albedo = mix(albedo, albedo * vec3(0.42, 0.45, 0.5), wetness * 0.75);
+        float roughness = mix(0.84, 0.12, wetness);
+
+        // 鉱脈（金鉱脈・銅/ターコイズ・紫水晶の結晶脈）
+        float veinField = abs(fbm3(p * 1.25 + vec3(2.7, -4.1, 1.8)) - 0.5);
+        float veinMask = 1.0 - smoothstep(0.0, 0.032, veinField);
+        float pulse = 0.78 + 0.22 * sin(uTime * 1.8 + p.x * 2.3 + p.z * 1.9);
+
+        vec3 goldVein    = vec3(1.0, 0.72, 0.22) * 1.35;
+        vec3 crystalVein = vec3(0.32, 0.85, 1.0) * 1.15;
+        float veinType = smoothstep(0.35, 0.65, noise3(p * 0.55 + 19.0));
+        vec3 emissive = mix(goldVein, crystalVein, veinType) * veinMask * pulse * 0.65;
+
+        // 視線とライティング計算
+        vec3 V = normalize(uCamPos - p);
+
+        // ごく弱い環境光（坑道奥は漆黒に近い）
+        vec3 ambient = albedo * vec3(0.045, 0.042, 0.048) * (0.6 + 0.4 * baseN.y);
+        vec3 color = ambient + emissive;
+
+        // ヘルメットライト（スポットライト）
+        if (uTorchOn > 0.5) {
+          color += calcLight(p, N, V, albedo, roughness, uTorchPos, vec3(1.0, 0.91, 0.76), 5.2, 0.82);
         }
 
-        selectedFile = file;
-        convertBtn.disabled = false;
-        statusEl.textContent = `選択中: ${selectedFile.name}`;
-      });
-
-      convertBtn.addEventListener('click', async () => {
-        if (!selectedFile) return;
-
-        convertBtn.disabled = true;
-        statusEl.textContent = '変換中...';
-
-        try {
-          const arrayBuffer = await selectedFile.arrayBuffer();
-          const bytes = new Uint8Array(arrayBuffer);
-
-          const parsed = await (SkpFile?.parse?.(bytes) ?? SkpFile?.fromBytes?.(bytes) ?? bytes);
-          const glbResult = await toGLB(parsed);
-
-          const glbBytes = glbResult instanceof Uint8Array ? glbResult : new Uint8Array(glbResult);
-          const blob = new Blob([glbBytes], { type: 'model/gltf-binary' });
-          const url = URL.createObjectURL(blob);
-
-          const baseName = selectedFile.name.replace(/\.skp$/i, '') || 'model';
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `${baseName}.glb`;
-          a.click();
-
-          URL.revokeObjectURL(url);
-          statusEl.textContent = `完了: ${baseName}.glb をダウンロードしました。`;
-        } catch (err) {
-          console.error(err);
-          statusEl.textContent =
-            '変換に失敗しました。ファイル形式やライブラリAPIの仕様を確認してください。';
-        } finally {
-          convertBtn.disabled = !selectedFile;
+        // 坑道内の壁掛けランタン（最大6個）
+        for (int i = 0; i < 6; i++) {
+          float flicker = 0.88 + 0.12 * sin(uTime * 9.5 + float(i) * 3.7) * cos(uTime * 5.3 + float(i) * 1.9);
+          color += calcLight(p, N, V, albedo, roughness, uLanternPositions[i], uLanternColors[i], uLanternIntensities[i] * flicker, -1.0);
         }
-      });
-    </script>
-  </body>
+
+        // フレネル反射（湿った岩盤・水たまりの反射）
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+        color += vec3(0.14, 0.17, 0.22) * fresnel * (0.25 + wetness * 0.75);
+
+        // 指数フォグ（地下の霧・粉塵）
+        float distCam = length(uCamPos - p);
+        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * distCam * distCam);
+        color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
+
+        gl_FragColor = vec4(color, 1.0);
+      }
+    `
+  });
+}
+
+// 浮遊する鉱山粉塵・水滴パーティクル用カスタムシェーダー
+function createDustShaderMaterial(uniformsShared) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: uniformsShared.uTime,
+      uCamPos: uniformsShared.uCamPos,
+      uFogColor: uniformsShared.uFogColor,
+      uFogDensity: uniformsShared.uFogDensity,
+    },
+    vertexShader: /* glsl */`
+      attribute float aSeed;
+      attribute float aSize;
+      uniform float uTime;
+      uniform vec3 uCamPos;
+      varying float vAlpha;
+      varying float vDist;
+
+      void main() {
+        vec3 p = position;
+        p.x += sin(uTime * 0.35 + aSeed * 6.28) * 0.35;
+        p.y += cos(uTime * 0.28 + aSeed * 4.12) * 0.22;
+        p.z += sin(uTime * 0.31 + aSeed * 2.71) * 0.35;
+
+        // カメラ周囲に循環させる
+        vec3 rel = p - uCamPos;
+        rel = mod(rel + 14.0, 28.0) - 14.0;
+        vec3 worldP = uCamPos + rel;
+
+        vec4 mvPos = modelViewMatrix * vec4(worldP, 1.0);
+        vDist = -mvPos.z;
+        vAlpha = smoothstep(0.6, 3.0, vDist) * (1.0 - smoothstep(10.0, 22.0, vDist)) * (0.35 + 0.25 * sin(uTime * 2.0 + aSeed * 12.0));
+
+        gl_PointSize = clamp(aSize * (18.0 / max(vDist, 0.5)), 1.0, 6.0);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */`
+      precision highp float;
+      varying float vAlpha;
+      varying float vDist;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+
+      void main() {
+        vec2 uv = gl_PointCoord - 0.5;
+        float d = length(uv) * 2.0;
+        if (d > 1.0) discard;
+        float soft = smoothstep(1.0, 0.1, d);
+        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * vDist * vDist);
+        vec3 col = mix(vec3(1.0, 0.86, 0.62), uFogColor, clamp(fogFactor, 0.0, 1.0));
+        gl_FragColor = vec4(col, soft * vAlpha * 0.55);
+      }
+    `
+  });
+}
+
+// ============================================================================
+// 3. シーン・カメラ・レンダラー・ポストプロセス初期化
+// ============================================================================
+const container = document.getElementById('canvas-container');
+const scene = new THREE.Scene();
+const FOG_COLOR = new THREE.Color(0x090807);
+const FOG_DENSITY = 0.052;
+scene.background = FOG_COLOR;
+scene.fog = new THREE.FogExp2(FOG_COLOR.getHex(), FOG_DENSITY);
+
+const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.08, 90);
+camera.rotation.order = 'YXZ';
+
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: 'high-performance'
+});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+container.appendChild(renderer.domElement);
+
+const composer = new EffectComposer(renderer);
+const renderPass = new RenderPass(scene, camera);
+composer.addPass(renderPass);
+
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.34, // 鉱脈やランタンのわずかな滲み
+  0.55,
+  0.78
+);
+composer.addPass(bloomPass);
+
+// ============================================================================
+// 4. 坑道レイアウト・コライダー・小道具・照明構築
+// ============================================================================
+// 坑道セグメント定義（[x1, z1, x2, z2, halfWidth, height]）
+const tunnels = [
+  // メイン坑道（北南方向：z = -28 〜 +14）
+  { x1: 0, z1: 14, x2: 0, z2: -28, hw: 2.3, h: 3.4 },
+  // 東側支坑道（z = -8 から東へ x = 0 〜 +18）
+  { x1: 0, z1: -8, x2: 18, z2: -8, hw: 2.0, h: 3.1 },
+  // 西側支坑道（z = -18 から西へ x = 0 〜 -16）
+  { x1: 0, z1: -18, x2: -16, z2: -18, hw: 2.0, h: 3.1 },
+  // 北端の大採掘場（中央を広げる）
+  { x1: 0, z1: -28, x2: 0, z2: -36, hw: 5.5, h: 5.2 },
+];
+
+// 障害物（AABB衝突判定用：{ minX, maxX, minZ, maxZ }）
+const colliders = [];
+function addBoxCollider(cx, cz, w, d) {
+  colliders.push({
+    minX: cx - w * 0.5,
+    maxX: cx + w * 0.5,
+    minZ: cz - d * 0.5,
+    maxZ: cz + d * 0.5
+  });
+}
+
+// ランタンデータ（シェーダー＆PointLight連動用・最大6個）
+const lanternData = [
+  { pos: new THREE.Vector3(-1.85, 2.35, 8.0),   color: new THREE.Color(1.0, 0.66, 0.25), intensity: 3.2 },
+  { pos: new THREE.Vector3(1.85, 2.35, -2.0),   color: new THREE.Color(1.0, 0.62, 0.22), intensity: 3.0 },
+  { pos: new THREE.Vector3(8.5, 2.25, -9.55),   color: new THREE.Color(1.0, 0.68, 0.28), intensity: 2.8 },
+  { pos: new THREE.Vector3(-8.0, 2.25, -16.45), color: new THREE.Color(0.95, 0.58, 0.24), intensity: 2.8 },
+  { pos: new THREE.Vector3(-1.85, 2.35, -24.0), color: new THREE.Color(1.0, 0.65, 0.24), intensity: 3.1 },
+  { pos: new THREE.Vector3(0.0, 3.8, -32.0),    color: new THREE.Color(0.65, 0.85, 1.0),  intensity: 3.4 }, // 大空洞の青い鉱石光
+];
+
+const sharedUniforms = {
+  uTime: { value: 0 },
+  uCamPos: { value: new THREE.Vector3(0, 1.65, 11) },
+  uTorchPos: { value: new THREE.Vector3(0, 1.6, 11) },
+  uTorchDir: { value: new THREE.Vector3(0, 0, -1) },
+  uTorchOn: { value: 1.0 },
+  uLanternPositions: { value: lanternData.map(d => d.pos.clone()) },
+  uLanternColors: { value: lanternData.map(d => d.color.clone()) },
+  uLanternIntensities: { value: lanternData.map(d => d.intensity) },
+  uFogColor: { value: FOG_COLOR.clone() },
+  uFogDensity: { value: FOG_DENSITY },
+};
+
+const rockMat = createRockShaderMaterial(sharedUniforms);
+const woodTex = createWoodTextures();
+const metalTex = createMetalTextures();
+
+const woodMat = new THREE.MeshStandardMaterial({
+  map: woodTex.map,
+  normalMap: woodTex.normalMap,
+  normalScale: new THREE.Vector2(1.4, 1.4),
+  roughnessMap: woodTex.roughnessMap,
+  roughness: 0.82,
+  metalness: 0.04,
+});
+
+const ironMat = new THREE.MeshStandardMaterial({
+  map: metalTex.map,
+  normalMap: metalTex.normalMap,
+  normalScale: new THREE.Vector2(1.1, 1.1),
+  roughness: 0.48,
+  metalness: 0.82,
+});
+
+const crystalMat = new THREE.MeshStandardMaterial({
+  color: 0x67d8ff,
+  emissive: 0x1a78b8,
+  emissiveIntensity: 1.1,
+  roughness: 0.15,
+  metalness: 0.1,
+  transparent: true,
+  opacity: 0.88,
+});
+
+// 変位を加えた岩盤ジオメトリ生成
+function buildDisplacedRockGeo(w, h, d, segW, segH, segD, seed) {
+  const geo = new THREE.BoxGeometry(w, h, d, segW, segH, segD);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n1 = Math.sin(v.x * 1.7 + seed) * Math.cos(v.z * 1.5 - seed * 0.7);
+    const n2 = Math.sin(v.y * 3.1 + v.x * 1.2 + seed * 1.3) * 0.5;
+    const disp = (n1 * 0.24 + n2 * 0.14);
+    v.x += disp * 0.75;
+    v.y += n2 * 0.18;
+    v.z += disp * 0.75;
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// 各坑道セグメントの床・天井・左右壁を構築
+const tunnelGroup = new THREE.Group();
+scene.add(tunnelGroup);
+
+function addTunnelSegment(t) {
+  const dx = t.x2 - t.x1;
+  const dz = t.z2 - t.z1;
+  const len = Math.hypot(dx, dz);
+  const cx = (t.x1 + t.x2) * 0.5;
+  const cz = (t.z1 + t.z2) * 0.5;
+  const angle = Math.atan2(dx, dz); // +Z向きが0
+
+  const segGroup = new THREE.Group();
+  segGroup.position.set(cx, 0, cz);
+  segGroup.rotation.y = angle;
+
+  const spanX = t.hw * 2.0 + 1.4;
+  const wallThick = 1.2;
+
+  // 床
+  const floorGeo = buildDisplacedRockGeo(spanX, 0.8, len + 1.2, 14, 1, Math.max(8, Math.floor(len * 1.5)), len + cx);
+  const floorMesh = new THREE.Mesh(floorGeo, rockMat);
+  floorMesh.position.set(0, -0.4, 0);
+  segGroup.add(floorMesh);
+
+  // 天井
+  const ceilGeo = buildDisplacedRockGeo(spanX, 0.9, len + 1.2, 14, 1, Math.max(8, Math.floor(len * 1.5)), len - cz);
+  const ceilMesh = new THREE.Mesh(ceilGeo, rockMat);
+  ceilMesh.position.set(0, t.h + 0.45, 0);
+  segGroup.add(ceilMesh);
+
+  // 左壁・右壁
+  const leftGeo = buildDisplacedRockGeo(wallThick, t.h + 0.8, len + 1.2, 2, 10, Math.max(8, Math.floor(len * 1.5)), cx * 1.7);
+  const leftMesh = new THREE.Mesh(leftGeo, rockMat);
+  leftMesh.position.set(-t.hw - wallThick * 0.5, t.h * 0.5, 0);
+  segGroup.add(leftMesh);
+
+  const rightGeo = buildDisplacedRockGeo(wallThick, t.h + 0.8, len + 1.2, 2, 10, Math.max(8, Math.floor(len * 1.5)), cz * 2.1);
+  const rightMesh = new THREE.Mesh(rightGeo, rockMat);
+  rightMesh.position.set(t.hw + wallThick * 0.5, t.h * 0.5, 0);
+  segGroup.add(rightMesh);
+
+  tunnelGroup.add(segGroup);
+}
+
+tunnels.forEach(addTunnelSegment);
+
+// 坑道終端の岩壁封鎖（行き止まり）
+function addEndCap(x, y, z, w, h, rotY = 0) {
+  const cap = new THREE.Mesh(buildDisplacedRockGeo(w, h, 1.5, 10, 10, 2, x + z), rockMat);
+  cap.position.set(x, y, z);
+  cap.rotation.y = rotY;
+  tunnelGroup.add(cap);
+}
+addEndCap(0, 1.7, 14.4, 5.2, 3.8, 0);
+addEndCap(18.4, 1.55, -8, 4.6, 3.6, Math.PI * 0.5);
+addEndCap(-16.4, 1.55, -18, 4.6, 3.6, Math.PI * 0.5);
+addEndCap(0, 2.6, -36.5, 11.6, 5.8, 0);
+
+// 木組み支保工（坑道に沿って等間隔に配置）
+const timberGroup = new THREE.Group();
+scene.add(timberGroup);
+
+function addTimberFrame(x, z, hw, h, rotY = 0) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = rotY;
+
+  const postGeo = new THREE.CylinderGeometry(0.11, 0.13, h, 7);
+  const leftPost = new THREE.Mesh(postGeo, woodMat);
+  leftPost.position.set(-hw + 0.14, h * 0.5, 0);
+  leftPost.rotation.z = -0.05;
+  g.add(leftPost);
+
+  const rightPost = new THREE.Mesh(postGeo, woodMat);
+  rightPost.position.set(hw - 0.14, h * 0.5, 0);
+  rightPost.rotation.z = 0.05;
+  g.add(rightPost);
+
+  const beamGeo = new THREE.CylinderGeometry(0.11, 0.11, hw * 2.0 + 0.3, 7);
+  beamGeo.rotateZ(Math.PI * 0.5);
+  const beam = new THREE.Mesh(beamGeo, woodMat);
+  beam.position.set(0, h - 0.08, 0);
+  g.add(beam);
+
+  // 斜め筋交い
+  const braceGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.75, 6);
+  const bL = new THREE.Mesh(braceGeo, woodMat);
+  bL.position.set(-hw + 0.34, h - 0.34, 0);
+  bL.rotation.z = -Math.PI * 0.25;
+  g.add(bL);
+
+  const bR = new THREE.Mesh(braceGeo, woodMat);
+  bR.position.set(hw - 0.34, h - 0.34, 0);
+  bR.rotation.z = Math.PI * 0.25;
+  g.add(bR);
+
+  timberGroup.add(g);
+}
+
+for (let z = 11; z >= -26; z -= 4.5) {
+  addTimberFrame(0, z, 2.25, 3.25, 0);
+}
+for (let x = 3.5; x <= 15.5; x += 4.0) {
+  addTimberFrame(x, -8, 1.95, 2.95, Math.PI * 0.5);
+}
+for (let x = -3.5; x >= -13.5; x -= 4.0) {
+  addTimberFrame(x, -18, 1.95, 2.95, Math.PI * 0.5);
+}
+
+// トロッコ軌道＆鉱車
+const railGroup = new THREE.Group();
+scene.add(railGroup);
+
+function buildRailTrack(x1, z1, x2, z2, gauge = 0.85) {
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const len = Math.hypot(dx, dz);
+  const angle = Math.atan2(dx, dz);
+  const cx = (x1 + x2) * 0.5;
+  const cz = (z1 + z2) * 0.5;
+
+  const track = new THREE.Group();
+  track.position.set(cx, 0.02, cz);
+  track.rotation.y = angle;
+
+  const railGeo = new THREE.BoxGeometry(0.05, 0.06, len);
+  const rL = new THREE.Mesh(railGeo, ironMat);
+  rL.position.set(-gauge * 0.5, 0.05, 0);
+  const rR = new THREE.Mesh(railGeo, ironMat);
+  rR.position.set(gauge * 0.5, 0.05, 0);
+  track.add(rL, rR);
+
+  const sleeperCount = Math.floor(len / 0.65);
+  const sleeperGeo = new THREE.BoxGeometry(gauge + 0.45, 0.045, 0.16);
+  for (let i = 0; i <= sleeperCount; i++) {
+    const sz = -len * 0.5 + (i / Math.max(sleeperCount, 1)) * len;
+    const sl = new THREE.Mesh(sleeperGeo, woodMat);
+    sl.position.set(0, 0.02, sz);
+    sl.rotation.y = (i % 2 === 0 ? 0.03 : -0.03);
+    track.add(sl);
+  }
+  railGroup.add(track);
+}
+
+buildRailTrack(0.2, 12, 0.2, -26, 0.85);
+buildRailTrack(0.2, -8, 15.5, -8, 0.82);
+
+// 鉱車（Mine Cart）を2台配置
+function buildMineCart(x, y, z, rotY = 0, withOre = true) {
+  const cart = new THREE.Group();
+  cart.position.set(x, y, z);
+  cart.rotation.y = rotY;
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 1.45), ironMat);
+  chassis.position.y = 0.24;
+  cart.add(chassis);
+
+  // 車輪4つ
+  const wheelGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.06, 14);
+  wheelGeo.rotateZ(Math.PI * 0.5);
+  const wheelCoords = [[-0.48, 0.14, -0.45], [0.48, 0.14, -0.45], [-0.48, 0.14, 0.45], [0.48, 0.14, 0.45]];
+  for (const [wx, wy, wz] of wheelCoords) {
+    const w = new THREE.Mesh(wheelGeo, ironMat);
+    w.position.set(wx, wy, wz);
+    cart.add(w);
+  }
+
+  // 箱本体（傾斜壁）
+  const tubGroup = new THREE.Group();
+  tubGroup.position.y = 0.65;
+  const front = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.62, 0.07), ironMat);
+  front.position.set(0, 0, 0.68);
+  front.rotation.x = -0.14;
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.62, 0.07), ironMat);
+  back.position.set(0, 0, -0.68);
+  back.rotation.x = 0.14;
+  const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.62, 1.4), ironMat);
+  sideL.position.set(-0.44, 0, 0);
+  sideL.rotation.z = -0.14;
+  const sideR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.62, 1.4), ironMat);
+  sideR.position.set(0.44, 0, 0);
+  sideR.rotation.z = 0.14;
+  tubGroup.add(front, back, sideL, sideR);
+
+  if (withOre) {
+    const oreGeo = new THREE.DodecahedronGeometry(0.44, 1);
+    const ore = new THREE.Mesh(oreGeo, rockMat);
+    ore.position.set(0, 0.24, 0);
+    ore.scale.set(1.05, 0.72, 1.25);
+    tubGroup.add(ore);
+  }
+
+  cart.add(tubGroup);
+  scene.add(cart);
+  addBoxCollider(x, z, 1.25, 1.75);
+}
+
+buildMineCart(0.2, 0.04, 3.2, 0.08, true);
+buildMineCart(9.5, 0.04, -8.0, Math.PI * 0.5 + 0.05, true);
+
+// 採掘道具（つるはし・木箱・青色鉱石クラスター）
+function buildPickaxe(x, y, z, rotX, rotY, rotZ) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.set(rotX, rotY, rotZ);
+
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 1.15, 8), woodMat);
+  handle.rotation.x = Math.PI * 0.5;
+  g.add(handle);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.06, 0.06), ironMat);
+  head.position.set(0, 0, 0.48);
+  g.add(head);
+
+  scene.add(g);
+}
+buildPickaxe(0.85, 0.05, 5.4, Math.PI * 0.5, 0.6, 0);
+
+function buildCrate(x, z, size = 0.85, rotY = 0.2) {
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), woodMat);
+  crate.position.set(x, size * 0.5, z);
+  crate.rotation.y = rotY;
+  scene.add(crate);
+  addBoxCollider(x, z, size + 0.15, size + 0.15);
+}
+buildCrate(-1.35, 6.2, 0.82, 0.22);
+buildCrate(-1.25, 5.35, 0.65, -0.35);
+buildCrate(12.2, -6.8, 0.9, 0.4);
+
+// 光る鉱石結晶クラスター（大採掘場＆支坑道）
+function addCrystalCluster(x, y, z, count = 6, scale = 1.0) {
+  const rng = mulberry32(Math.floor(Math.abs(x * 97 + z * 131 + y * 53)));
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+
+  for (let i = 0; i < count; i++) {
+    const h = (0.45 + rng() * 0.85) * scale;
+    const r = (0.07 + rng() * 0.11) * scale;
+    const shard = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), crystalMat);
+    shard.position.set((rng() - 0.5) * 0.45 * scale, h * 0.35, (rng() - 0.5) * 0.45 * scale);
+    shard.rotation.set((rng() - 0.5) * 0.7, rng() * Math.PI * 2, (rng() - 0.5) * 0.7);
+    g.add(shard);
+  }
+  scene.add(g);
+}
+
+addCrystalCluster(2.8, 0.0, -30.5, 8, 1.35);
+addCrystalCluster(-3.2, 0.0, -32.0, 7, 1.2);
+addCrystalCluster(14.8, 0.1, -8.8, 5, 0.85);
+addCrystalCluster(-13.5, 0.1, -18.5, 6, 0.95);
+
+// ランタン器具＆PointLight生成
+const lanternMeshes = [];
+const lanternLights = [];
+const lanternGlowMat = new THREE.MeshBasicMaterial({ color: 0xffb85c });
+
+lanternData.forEach((d, idx) => {
+  const lg = new THREE.Group();
+  lg.position.copy(d.pos);
+
+  const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.24), ironMat);
+  bracket.position.y = 0.14;
+  lg.add(bracket);
+
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 10), lanternGlowMat.clone());
+  bulb.material.color.copy(d.color);
+  lg.add(bulb);
+
+  scene.add(lg);
+  lanternMeshes.push({ group: lg, bulb, basePos: d.pos.clone(), baseIntensity: d.intensity, idx });
+
+  const pt = new THREE.PointLight(d.color, d.intensity * 1.4, 11.5, 1.7);
+  pt.position.copy(d.pos);
+  scene.add(pt);
+  lanternLights.push(pt);
+});
+
+// ヘルメットスポットライト（プレイヤー追従）
+const headSpot = new THREE.SpotLight(0xffe6bd, 14.0, 24, Math.PI * 0.26, 0.55, 1.4);
+scene.add(headSpot);
+scene.add(headSpot.target);
+
+// 浮遊する鉱山粉塵・水滴パーティクル（1,200粒）
+const DUST_COUNT = 1200;
+const dustGeo = new THREE.BufferGeometry();
+const dustPos = new Float32Array(DUST_COUNT * 3);
+const dustSeed = new Float32Array(DUST_COUNT);
+const dustSize = new Float32Array(DUST_COUNT);
+const dustRng = mulberry32(20261218);
+
+for (let i = 0; i < DUST_COUNT; i++) {
+  dustPos[i * 3]     = (dustRng() - 0.5) * 28;
+  dustPos[i * 3 + 1] = 0.2 + dustRng() * 4.2;
+  dustPos[i * 3 + 2] = -36 + dustRng() * 50;
+  dustSeed[i] = dustRng();
+  dustSize[i] = 0.8 + dustRng() * 1.8;
+}
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+dustGeo.setAttribute('aSeed', new THREE.BufferAttribute(dustSeed, 1));
+dustGeo.setAttribute('aSize', new THREE.BufferAttribute(dustSize, 1));
+
+const dustMat = createDustShaderMaterial(sharedUniforms);
+const dustPoints = new THREE.Points(dustGeo, dustMat);
+dustPoints.frustumCulled = false;
+scene.add(dustPoints);
+
+// ============================================================================
+// 5. プレイヤー移動・視点回転・衝突判定・インタラクション
+// ============================================================================
+const player = {
+  pos: new THREE.Vector3(0, 1.65, 11.2),
+  yaw: 0,
+  pitch: -0.03,
+  radius: 0.42,
+  eyeHeight: 1.65,
+  bobPhase: 0,
+  torchOn: true,
+  lanternsOn: true,
+};
+
+const keys = new Set();
+window.addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code === 'KeyF') toggleTorch();
+  if (e.code === 'KeyE') toggleLanterns();
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+// 視点操作（ポインタロック + マウスドラッグ両対応）
+let isDraggingLook = false;
+let lastLookX = 0, lastLookY = 0;
+const SENSITIVITY = 0.0023;
+
+function applyLookDelta(dx, dy) {
+  player.yaw -= dx * SENSITIVITY;
+  player.pitch -= dy * SENSITIVITY;
+  const maxPitch = Math.PI * 0.46;
+  player.pitch = Math.max(-maxPitch, Math.min(maxPitch, player.pitch));
+}
+
+renderer.domElement.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  isDraggingLook = true;
+  lastLookX = e.clientX;
+  lastLookY = e.clientY;
+  // クリック時にポインタロックも試行（サンドボックス等でブロックされてもドラッグで確実に動く）
+  if (document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
+    try {
+      const p = renderer.domElement.requestPointerLock();
+      if (p && p.catch) p.catch(() => {});
+    } catch (_) {}
+  }
+});
+
+window.addEventListener('mouseup', () => { isDraggingLook = false; });
+
+window.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement === renderer.domElement) {
+    applyLookDelta(e.movementX || 0, e.movementY || 0);
+  } else if (isDraggingLook) {
+    const dx = e.clientX - lastLookX;
+    const dy = e.clientY - lastLookY;
+    lastLookX = e.clientX;
+    lastLookY = e.clientY;
+    applyLookDelta(dx, dy);
+  }
+});
+
+// タッチ操作（左ジョイスティック＋右視点ドラッグ）
+let joyTouchId = null;
+const joyZone = document.getElementById('joy-zone');
+const joyKnob = document.getElementById('joy-knob');
+let joyVec = { x: 0, y: 0 };
+
+joyZone.addEventListener('touchstart', (e) => {
+  const t = e.changedTouches[0];
+  joyTouchId = t.identifier;
+  updateJoystick(t);
+}, { passive: true });
+
+joyZone.addEventListener('touchmove', (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joyTouchId) { updateJoystick(t); break; }
+  }
+}, { passive: true });
+
+const endJoy = (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joyTouchId) {
+      joyTouchId = null;
+      joyVec = { x: 0, y: 0 };
+      joyKnob.style.transform = 'translate(0px, 0px)';
+    }
+  }
+};
+joyZone.addEventListener('touchend', endJoy);
+joyZone.addEventListener('touchcancel', endJoy);
+
+function updateJoystick(t) {
+  const rect = joyZone.getBoundingClientRect();
+  const cx = rect.left + rect.width * 0.5;
+  const cy = rect.top + rect.height * 0.5;
+  const maxR = rect.width * 0.36;
+  let dx = t.clientX - cx;
+  let dy = t.clientY - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist > maxR) {
+    dx = (dx / dist) * maxR;
+    dy = (dy / dist) * maxR;
+  }
+  joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+  joyVec.x = dx / maxR;
+  joyVec.y = dy / maxR;
+}
+
+let lookTouchId = null, lastTouchX = 0, lastTouchY = 0;
+const lookZone = document.getElementById('look-zone');
+lookZone.addEventListener('touchstart', (e) => {
+  const t = e.changedTouches[0];
+  lookTouchId = t.identifier;
+  lastTouchX = t.clientX;
+  lastTouchY = t.clientY;
+}, { passive: true });
+
+lookZone.addEventListener('touchmove', (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === lookTouchId) {
+      const dx = t.clientX - lastTouchX;
+      const dy = t.clientY - lastTouchY;
+      lastTouchX = t.clientX;
+      lastTouchY = t.clientY;
+      applyLookDelta(dx * 1.4, dy * 1.4);
+      break;
+    }
+  }
+}, { passive: true });
+
+const endLookTouch = (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === lookTouchId) lookTouchId = null;
+  }
+};
+lookZone.addEventListener('touchend', endLookTouch);
+lookZone.addEventListener('touchcancel', endLookTouch);
+
+// ライト切替UI
+const promptEl = document.getElementById('prompt-msg');
+let promptTimer = null;
+function showPrompt(msg) {
+  promptEl.textContent = msg;
+  promptEl.classList.add('visible');
+  clearTimeout(promptTimer);
+  promptTimer = setTimeout(() => promptEl.classList.remove('visible'), 1600);
+}
+
+function toggleTorch() {
+  player.torchOn = !player.torchOn;
+  sharedUniforms.uTorchOn.value = player.torchOn ? 1.0 : 0.0;
+  headSpot.visible = player.torchOn;
+  showPrompt(player.torchOn ? 'ヘルメットライト：点灯 (F)' : 'ヘルメットライト：消灯 (F)');
+}
+
+function toggleLanterns() {
+  player.lanternsOn = !player.lanternsOn;
+  const mult = player.lanternsOn ? 1.0 : 0.0;
+  for (let i = 0; i < lanternData.length; i++) {
+    sharedUniforms.uLanternIntensities.value[i] = lanternData[i].intensity * mult;
+    lanternLights[i].intensity = lanternData[i].intensity * 1.4 * mult;
+    lanternMeshes[i].bulb.visible = player.lanternsOn;
+  }
+  showPrompt(player.lanternsOn ? '坑道ランタン：点灯 (E)' : '坑道ランタン：消灯 (E)');
+}
+
+document.getElementById('btn-lamp').addEventListener('click', toggleTorch);
+document.getElementById('btn-lantern').addEventListener('click', toggleLanterns);
+
+// オーバーレイ開始ボタン
+const overlay = document.getElementById('overlay');
+document.getElementById('start-btn').addEventListener('click', () => {
+  overlay.classList.add('hidden');
+  if (renderer.domElement.requestPointerLock) {
+    try {
+      const p = renderer.domElement.requestPointerLock();
+      if (p && p.catch) p.catch(() => {});
+    } catch (_) {}
+  }
+});
+
+// 坑道内部判定＆小道具衝突解決
+function distToSegmentSq(px, pz, x1, z1, x2, z2) {
+  const vx = x2 - x1, vz = z2 - z1;
+  const wx = px - x1, wz = pz - z1;
+  const lenSq = vx * vx + vz * vz;
+  const t = lenSq > 0 ? Math.max(0, Math.min(1, (wx * vx + wz * vz) / lenSq)) : 0;
+  const cx = x1 + t * vx;
+  const cz = z1 + t * vz;
+  return (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
+}
+
+function isInsideWalkableTunnel(x, z, pad) {
+  for (const t of tunnels) {
+    const dx = t.x2 - t.x1;
+    const dz = t.z2 - t.z1;
+    const len = Math.hypot(dx, dz);
+    const ux = dx / len, uz = dz / len;
+    // 線分軸に沿った投影と垂直距離
+    const rx = x - t.x1, rz = z - t.z1;
+    const along = rx * ux + rz * uz;
+    const perp = Math.abs(-rx * uz + rz * ux);
+    if (along >= -(t.hw - pad) && along <= len + (t.hw - pad) && perp <= (t.hw - pad)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveCollisions(pos, radius) {
+  // 小道具AABB押し出し
+  for (const b of colliders) {
+    const closestX = Math.max(b.minX, Math.min(pos.x, b.maxX));
+    const closestZ = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
+    const dx = pos.x - closestX;
+    const dz = pos.z - closestZ;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < radius * radius) {
+      const d = Math.sqrt(dSq);
+      if (d > 0.0001) {
+        const push = radius - d;
+        pos.x += (dx / d) * push;
+        pos.z += (dz / d) * push;
+      } else {
+        pos.z += radius;
+      }
+    }
+  }
+
+  // 坑道壁の内側に収める
+  if (!isInsideWalkableTunnel(pos.x, pos.z, radius)) {
+    // 最も近い坑道セグメントの中心線へ引き戻す
+    let bestPt = { x: pos.x, z: pos.z }, bestD = Infinity;
+    for (const t of tunnels) {
+      const dx = t.x2 - t.x1, dz = t.z2 - t.z1;
+      const lenSq = dx * dx + dz * dz;
+      const u = Math.max(0, Math.min(1, ((pos.x - t.x1) * dx + (pos.z - t.z1) * dz) / lenSq));
+      const cx = t.x1 + u * dx;
+      const cz = t.z1 + u * dz;
+      const d = Math.hypot(pos.x - cx, pos.z - cz);
+      if (d < bestD) { bestD = d; bestPt = { x: cx, z: cz }; }
+    }
+    pos.x = pos.x * 0.75 + bestPt.x * 0.25;
+    pos.z = pos.z * 0.75 + bestPt.z * 0.25;
+  }
+}
+
+// ============================================================================
+// 6. メインアニメーションループ
+// ============================================================================
+const telemetryEl = document.getElementById('telemetry');
+const clock = new THREE.Clock();
+let frameAccum = 0, fpsCount = 0, currentFps = 60;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const elapsed = clock.getElapsedTime();
+
+  // 移動入力計算
+  let forwardInput = -joyVec.y;
+  let rightInput = joyVec.x;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) forwardInput += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) forwardInput -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) rightInput += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) rightInput -= 1;
+
+  const mag = Math.hypot(forwardInput, rightInput);
+  if (mag > 1) { forwardInput /= mag; rightInput /= mag; }
+
+  const isSprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const speed = isSprint ? 5.6 : 3.2;
+
+  const sinY = Math.sin(player.yaw);
+  const cosY = Math.cos(player.yaw);
+  // カメラが -Z を向くときの進行ベクトル
+  const fwdX = -sinY, fwdZ = -cosY;
+  const rgtX = cosY,  rgtZ = -sinY;
+
+  player.pos.x += (fwdX * forwardInput + rgtX * rightInput) * speed * dt;
+  player.pos.z += (fwdZ * forwardInput + rgtZ * rightInput) * speed * dt;
+  resolveCollisions(player.pos, player.radius);
+
+  // 歩行ボブ（上下揺れ）
+  if (mag > 0.05) {
+    player.bobPhase += dt * (isSprint ? 13.5 : 9.2);
+  } else {
+    player.bobPhase += dt * 1.6;
+  }
+  const bobOffset = mag > 0.05 ? Math.sin(player.bobPhase) * 0.045 : Math.sin(player.bobPhase) * 0.006;
+
+  camera.position.set(player.pos.x, player.eyeHeight + bobOffset, player.pos.z);
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
+
+  // ヘルメットライト位置・向き更新
+  const lookDir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation).normalize();
+  const torchOrigin = camera.position.clone().addScaledVector(lookDir, 0.22).add(new THREE.Vector3(0, -0.08, 0));
+
+  headSpot.position.copy(torchOrigin);
+  headSpot.target.position.copy(torchOrigin).addScaledVector(lookDir, 8.0);
+
+  // シェーダーユニフォーム更新
+  sharedUniforms.uTime.value = elapsed;
+  sharedUniforms.uCamPos.value.copy(camera.position);
+  sharedUniforms.uTorchPos.value.copy(torchOrigin);
+  sharedUniforms.uTorchDir.value.copy(lookDir);
+
+  // ランタンの微かな炎ゆらぎ同期
+  for (let i = 0; i < lanternData.length; i++) {
+    const flicker = player.lanternsOn
+      ? (0.88 + 0.12 * Math.sin(elapsed * 9.5 + i * 3.7) * Math.cos(elapsed * 5.3 + i * 1.9))
+      : 0.0;
+    const baseI = lanternData[i].intensity;
+    sharedUniforms.uLanternIntensities.value[i] = baseI * flicker;
+    lanternLights[i].intensity = baseI * 1.4 * flicker;
+  }
+
+  // HUD更新
+  fpsCount++;
+  frameAccum += dt;
+  if (frameAccum >= 0.35) {
+    currentFps = Math.round(fpsCount / frameAccum);
+    fpsCount = 0;
+    frameAccum = 0;
+  }
+  const depthMeters = Math.round(420 + Math.abs(Math.min(0, player.pos.z)) * 0.6);
+  telemetryEl.textContent =
+    `DEPTH: -${depthMeters}m | X:${player.pos.x.toFixed(1)} Z:${player.pos.z.toFixed(1)} | LAMP:${player.torchOn ? 'ON' : 'OFF'} | ${currentFps} FPS`;
+
+  composer.render();
+}
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloomPass.setSize(window.innerWidth, window.innerHeight);
+});
+
+animate();
+</script>
+</body>
 </html>
