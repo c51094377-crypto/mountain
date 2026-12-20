@@ -1,1336 +1,333 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>Adit Mine & Valley // 3D Mine Simulation</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
-  html, body {
-    width: 100%; height: 100%; overflow: hidden;
-    background: #10151c; color: #f2ede4;
-    font-family: 'Segoe UI', 'Hiragino Kaku Gothic ProN', 'Meiryo', system-ui, sans-serif;
-  }
-  #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GLB ビューア</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
-  #crosshair {
-    position: absolute; left: 50%; top: 50%;
-    width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px;
-    border-radius: 50%; background: rgba(255, 244, 224, 0.72);
-    box-shadow: 0 0 5px rgba(0, 0, 0, 0.65);
-  }
-  #top-bar {
-    position: absolute; top: 16px; left: 18px; right: 18px;
-    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
-  }
-  .panel {
-    background: rgba(14, 16, 19, 0.72);
-    border: 1px solid rgba(255, 228, 185, 0.18);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border-radius: 8px;
-    padding: 10px 14px;
-    font-size: 12px; line-height: 1.55;
-  }
-  .title-badge { font-weight: 700; font-size: 13px; color: #ffd99b; letter-spacing: 0.06em; }
-  .sub-info { color: #c7c1b6; font-size: 11px; font-family: monospace; }
-  .controls-hint { text-align: right; color: #dfd9ce; font-size: 11px; }
-  .key {
-    display: inline-block; padding: 1px 5px; margin: 0 1px;
-    background: rgba(255, 224, 175, 0.14);
-    border: 1px solid rgba(255, 224, 175, 0.28);
-    border-radius: 4px; font-family: monospace; font-size: 10.5px; color: #ffe7bf;
-  }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", sans-serif;
+      background: #14161a;
+      color: #f1f5f9;
+    }
 
-  #prompt-msg {
-    position: absolute; left: 50%; bottom: 24%; transform: translateX(-50%);
-    background: rgba(16, 15, 13, 0.85);
-    border: 1px solid rgba(255, 212, 145, 0.36);
-    color: #ffebd0; padding: 7px 14px; border-radius: 999px;
-    font-size: 12px; opacity: 0; transition: opacity 0.2s ease;
-    white-space: nowrap;
-  }
-  #prompt-msg.visible { opacity: 1; }
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
 
-  #overlay {
-    position: fixed; inset: 0; z-index: 20;
-    display: flex; align-items: center; justify-content: center;
-    background: radial-gradient(circle at center, rgba(20, 26, 34, 0.64) 0%, rgba(7, 9, 12, 0.9) 100%);
-    backdrop-filter: blur(5px);
-    transition: opacity 0.35s ease;
-  }
-  #overlay.hidden { opacity: 0; pointer-events: none; }
-  .card {
-    max-width: 480px; width: 92%;
-    background: rgba(18, 20, 24, 0.94);
-    border: 1px solid rgba(255, 212, 145, 0.25);
-    border-radius: 14px; padding: 26px 28px;
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.78);
-  }
-  .card h1 { font-size: 20px; color: #ffd99b; margin-bottom: 8px; }
-  .card p { font-size: 13px; color: #d0cbc0; line-height: 1.65; margin-bottom: 16px; }
-  .spec-list {
-    list-style: none; font-size: 12px; color: #e4ded3;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    padding: 12px 0; margin-bottom: 18px;
-  }
-  .spec-list li { margin: 6px 0; }
-  .spec-list strong { color: #ffbe6b; }
-  #start-btn {
-    width: 100%; padding: 12px 18px;
-    font-size: 14px; font-weight: 700; letter-spacing: 0.05em;
-    color: #18120a; background: linear-gradient(135deg, #ffd488, #e6943c);
-    border: none; border-radius: 8px; cursor: pointer;
-  }
-  #start-btn:hover { filter: brightness(1.06); }
+    .toolbar {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      background: rgba(24, 27, 34, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 10px 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
 
-  #touch-ui { display: none; position: fixed; inset: 0; z-index: 15; pointer-events: none; }
-  @media (pointer: coarse) {
-    #touch-ui { display: block; }
-    .controls-hint { display: none; }
-  }
-  #joy-zone {
-    position: absolute; left: 22px; bottom: 24px;
-    width: 124px; height: 124px; border-radius: 50%;
-    background: rgba(255, 225, 180, 0.12);
-    border: 1px solid rgba(255, 225, 180, 0.32);
-    pointer-events: auto; touch-action: none;
-  }
-  #joy-knob {
-    position: absolute; left: 42px; top: 42px;
-    width: 40px; height: 40px; border-radius: 50%;
-    background: rgba(255, 210, 140, 0.52);
-    border: 1px solid rgba(255, 238, 205, 0.8);
-  }
-  #look-zone {
-    position: absolute; right: 0; top: 0; width: 58%; height: 100%;
-    pointer-events: auto; touch-action: none;
-  }
-  #action-btns {
-    position: absolute; right: 20px; bottom: 26px;
-    display: flex; flex-direction: column; gap: 10px;
-    pointer-events: auto;
-  }
-  .t-btn {
-    padding: 10px 14px; border-radius: 8px;
-    background: rgba(18, 20, 24, 0.84);
-    border: 1px solid rgba(255, 210, 140, 0.38);
-    color: #ffe7bf; font-size: 12px; font-weight: 600;
-  }
-</style>
+    .file-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #3b82f6;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
 
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
-  }
-}
-</script>
+    .file-label:hover {
+      background: #2563eb;
+    }
+
+    #glb-input {
+      display: none;
+    }
+
+    .file-name {
+      font-size: 13px;
+      color: #cbd5e1;
+      max-width: 260px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      font-size: 12px;
+      color: #94a3b8;
+      background: rgba(24, 27, 34, 0.75);
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(59, 130, 246, 0.2);
+      border: 3px dashed #60a5fa;
+      font-size: 20px;
+      font-weight: 700;
+      color: #eff6ff;
+      pointer-events: none;
+    }
+
+    .drop-overlay.active {
+      display: flex;
+    }
+
+    .error-msg {
+      position: fixed;
+      top: 76px;
+      left: 16px;
+      z-index: 15;
+      background: rgba(185, 28, 28, 0.92);
+      color: #fff;
+      font-size: 13px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      display: none;
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
-<div id="canvas-container"></div>
-
-<div id="hud">
-  <div id="top-bar">
-    <div class="panel">
-      <div class="title-badge" id="zone-badge">VALLEY TRAIL // 坑道前広場</div>
-      <div class="sub-info" id="telemetry">Y:+6.2m | X:0.0 Z:26.0 | LAMP:ON | -- FPS</div>
-    </div>
-    <div class="panel controls-hint">
-      <div><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> / <span class="key">矢印</span> 移動 &nbsp;|&nbsp; <span class="key">Shift</span> 駆足</div>
-      <div><span class="key">ドラッグ</span> または <span class="key">クリック</span> 視点回転</div>
-      <div><span class="key">F</span> ヘッドライト &nbsp;|&nbsp; <span class="key">E</span> 坑道ランタン</div>
-    </div>
+  <div class="toolbar">
+    <label class="file-label" for="glb-input">GLBファイルを選択</label>
+    <input type="file" id="glb-input" accept=".glb,model/gltf-binary" />
+    <span class="file-name" id="file-name">ファイル未選択</span>
   </div>
-  <div id="crosshair"></div>
-  <div id="prompt-msg"></div>
-</div>
 
-<div id="touch-ui">
-  <div id="joy-zone"><div id="joy-knob"></div></div>
-  <div id="look-zone"></div>
-  <div id="action-btns">
-    <button class="t-btn" id="btn-lamp">ライト (F)</button>
-    <button class="t-btn" id="btn-lantern">ランタン (E)</button>
-  </div>
-</div>
+  <div class="error-msg" id="error-msg"></div>
+  <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
+  <div id="canvas-container"></div>
+  <div class="hint">左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム / ドラッグ＆ドロップ対応</div>
 
-<div id="overlay">
-  <div class="card">
-    <h1>ADIT MINE &amp; VALLEY — 通洞鉱山</h1>
-    <p>山あいの坑道前広場から始まり、坑口アーチと降下斜坑を抜けて支坑道・連絡坑道・切羽空洞まで自由に出入りできる3D鉱山です。</p>
-    <ul class="spec-list">
-      <li><strong>統一された地形・坑道座標:</strong> 地面の高さ、坑道床、木組み支保工、レール、鉱車、プレイヤー歩行高さを同一関数で一致</li>
-      <li><strong>自然な岩肌と光環境:</strong> 派手な縞や発光模様を排し、層理・岩粒・湿り気と、地上光〜坑道ランタンの自然な明暗を実現</li>
-      <li><strong>迷わず歩ける坑道網:</strong> 坑口（z=12）→ 降下斜坑 → 運搬坑道 → 東側支坑道 / 西側連絡坑道 → 奥の採掘切羽</li>
-    </ul>
-    <button id="start-btn">坑道前広場から探索開始</button>
-  </div>
-</div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-<script type="module">
-import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    const container = document.getElementById('canvas-container');
+    const fileInput = document.getElementById('glb-input');
+    const fileNameEl = document.getElementById('file-name');
+    const errorMsgEl = document.getElementById('error-msg');
+    const dropOverlay = document.getElementById('drop-overlay');
 
-// ============================================================================
-// 1. 決定論的乱数・ノイズ・手続き型テクスチャ（木材・鉄材・看板）
-// ============================================================================
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function() {
-    a |= 0; a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+    // シーン・カメラ・レンダラーの初期化
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x14161a);
 
-function hash2(x, y, seed = 1337) {
-  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041);
-  n = (n ^ (n >>> 13)) >>> 0;
-  n = Math.imul(n, 1274126177) >>> 0;
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-}
+    const camera = new THREE.PerspectiveCamera(
+      45,
+      container.clientWidth / container.clientHeight,
+      0.01,
+      1000
+    );
+    camera.position.set(2, 2, 3);
 
-function valueNoise2D(x, y, period, seed) {
-  const xi = Math.floor(x), yi = Math.floor(y);
-  const xf = x - xi, yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf);
-  const v = yf * yf * (3 - 2 * yf);
-  const wrap = (k) => ((k % period) + period) % period;
-  const x0 = wrap(xi), x1 = wrap(xi + 1);
-  const y0 = wrap(yi), y1 = wrap(yi + 1);
-  const a = hash2(x0, y0, seed);
-  const b = hash2(x1, y0, seed);
-  const c = hash2(x0, y1, seed);
-  const d = hash2(x1, y1, seed);
-  return (a + (b - a) * u) + ((c - a) + (d - b - c + a) * u) * v;
-}
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    container.appendChild(renderer.domElement);
 
-function fbmTileable(u, v, baseFreq, octaves, seed) {
-  let sum = 0, amp = 0.5, norm = 0, freq = baseFreq;
-  for (let i = 0; i < octaves; i++) {
-    sum += amp * valueNoise2D(u * freq, v * freq, freq, seed + i * 97);
-    norm += amp;
-    amp *= 0.5;
-    freq *= 2;
-  }
-  return sum / norm;
-}
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
 
-function heightToNormalCanvas(heightData, size, strength) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const img = ctx.createImageData(size, size);
-  const d = img.data;
-  const idx = (x, y) => (((y % size) + size) % size) * size + (((x % size) + size) % size);
+    // 照明とグリッド
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
+    scene.add(hemiLight);
 
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const hL = heightData[idx(x - 1, y)];
-      const hR = heightData[idx(x + 1, y)];
-      const hD = heightData[idx(x, y - 1)];
-      const hU = heightData[idx(x, y + 1)];
-      const nx = (hL - hR) * strength;
-      const ny = (hD - hU) * strength;
-      const nz = 1.0;
-      const len = Math.hypot(nx, ny, nz);
-      const p = (y * size + x) * 4;
-      d[p]     = Math.round(((nx / len) * 0.5 + 0.5) * 255);
-      d[p + 1] = Math.round(((ny / len) * 0.5 + 0.5) * 255);
-      d[p + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
-      d[p + 3] = 255;
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    dirLight.position.set(5, 8, 5);
+    scene.add(dirLight);
+
+    const gridHelper = new THREE.GridHelper(10, 10, 0x334155, 0x1e293b);
+    scene.add(gridHelper);
+
+    const loader = new GLTFLoader();
+    let currentModel = null;
+    let currentObjectUrl = null;
+    let mixer = null;
+    const clock = new THREE.Clock();
+
+    function showError(message) {
+      errorMsgEl.textContent = message;
+      errorMsgEl.style.display = 'block';
     }
-  }
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  return tex;
-}
 
-function createWoodTextures() {
-  const size = 256;
-  const aCanvas = document.createElement('canvas');
-  aCanvas.width = aCanvas.height = size;
-  const aCtx = aCanvas.getContext('2d');
-  const aImg = aCtx.createImageData(size, size);
-  const heights = new Float32Array(size * size);
-
-  for (let y = 0; y < size; y++) {
-    const v = y / size;
-    for (let x = 0; x < size; x++) {
-      const u = x / size;
-      const warp = fbmTileable(u, v, 4, 3, 511) * 0.16;
-      const rings = Math.sin((v * 12.0 + warp * 10.0) * Math.PI * 2.0) * 0.5 + 0.5;
-      const grain = fbmTileable(u * 0.5, v * 4.0, 8, 3, 907);
-      const h = rings * 0.55 + grain * 0.45;
-      heights[y * size + x] = h;
-
-      const p = (y * size + x) * 4;
-      aImg.data[p]     = Math.max(0, Math.min(255, 76 + h * 42 - grain * 10));
-      aImg.data[p + 1] = Math.max(0, Math.min(255, 50 + h * 26 - grain * 8));
-      aImg.data[p + 2] = Math.max(0, Math.min(255, 30 + h * 14 - grain * 5));
-      aImg.data[p + 3] = 255;
+    function clearError() {
+      errorMsgEl.style.display = 'none';
+      errorMsgEl.textContent = '';
     }
-  }
-  aCtx.putImageData(aImg, 0, 0);
-  const map = new THREE.CanvasTexture(aCanvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const normalMap = heightToNormalCanvas(heights, size, 2.2);
-  return { map, normalMap };
-}
 
-function createMetalTextures() {
-  const size = 256;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d');
-  const img = ctx.createImageData(size, size);
-  const heights = new Float32Array(size * size);
+    function fitCameraToObject(object) {
+      const box = new THREE.Box3().setFromObject(object);
+      if (box.isEmpty()) return;
 
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const u = x / size, v = y / size;
-      const n = fbmTileable(u, v, 8, 3, 2221);
-      const pit = valueNoise2D(u * 24, v * 24, 24, 3331);
-      const rust = n > 0.64 && pit > 0.52 ? 1.0 : 0.0;
-      heights[y * size + x] = n * 0.7 + pit * 0.3 - rust * 0.15;
-      const p = (y * size + x) * 4;
-      img.data[p]     = rust > 0.5 ? 110 : Math.round(68 + n * 32);
-      img.data[p + 1] = rust > 0.5 ? 58  : Math.round(70 + n * 32);
-      img.data[p + 2] = rust > 0.5 ? 36  : Math.round(76 + n * 34);
-      img.data[p + 3] = 255;
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+
+      const maxDim = Math.max(size.x, size.y, size.z);
+      const fov = camera.fov * (Math.PI / 180);
+      let cameraZ = Math.abs(maxDim / 2 / Math.tan(fov / 2)) * 1.6;
+      cameraZ = Math.max(cameraZ, 0.5);
+
+      camera.position.set(
+        center.x + cameraZ * 0.6,
+        center.y + cameraZ * 0.4,
+        center.z + cameraZ
+      );
+      camera.near = Math.max(maxDim / 1000, 0.001);
+      camera.far = Math.max(maxDim * 100, 1000);
+      camera.updateProjectionMatrix();
+
+      controls.target.copy(center);
+      controls.update();
     }
-  }
-  ctx.putImageData(img, 0, 0);
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const normalMap = heightToNormalCanvas(heights, size, 1.8);
-  return { map, normalMap };
-}
 
-function createPortalSignTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#2b1d12';
-  ctx.fillRect(0, 0, 512, 128);
-  ctx.strokeStyle = '#6b492c';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(6, 6, 500, 116);
-  ctx.fillStyle = '#e6d3b3';
-  ctx.font = 'bold 34px "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('通洞一番坑 // ADIT No.1', 256, 66);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-// ============================================================================
-// 2. 統一された坑道ネットワーク＆地形高さ関数 H(x, z)
-// ============================================================================
-// すべての基準：
-// - 坑口は (0, 5.6, 12.0)
-// - 地上アプローチ道は z = 28 -> 12（y = 6.2 -> 5.6）
-// - 降下斜坑は z = 12 -> -2（y = 5.6 -> 0.0）
-// - 地下レベル（y = 0.0）に運搬坑道・東支坑道・西連絡坑道・切羽空洞を接続
-const segments = [
-  { id: 'approach',  name: 'VALLEY TRAIL // 坑口前広場',     x1: 0,   y1: 6.2, z1: 28,  x2: 0,   y2: 5.6, z2: 12,  hw: 3.6, h: 4.0, underground: false },
-  { id: 'adit_ramp', name: 'ADIT RAMP // 降下斜坑',          x1: 0,   y1: 5.6, z1: 12,  x2: 0,   y2: 0.0, z2: -2,  hw: 2.3, h: 3.3, underground: true  },
-  { id: 'main_drift',name: 'MAIN DRIFT // 運搬坑道',         x1: 0,   y1: 0.0, z1: -2,  x2: 0,   y2: 0.0, z2: -24, hw: 2.3, h: 3.2, underground: true  },
-  { id: 'east_drift',name: 'EAST DRIFT // 東側支坑道',       x1: 0,   y1: 0.0, z1: -9,  x2: 15,  y2: 0.0, z2: -9,  hw: 2.0, h: 3.0, underground: true  },
-  { id: 'east_north',name: 'EAST FACE // 東北採掘横坑',      x1: 15,  y1: 0.0, z1: -9,  x2: 15,  y2: 0.0, z2: -20, hw: 1.9, h: 2.9, underground: true  },
-  { id: 'west_drift',name: 'WEST DRIFT // 西側支坑道',       x1: 0,   y1: 0.0, z1: -17, x2: -13, y2: 0.0, z2: -17, hw: 2.0, h: 3.0, underground: true  },
-  { id: 'west_south',name: 'WEST LOOP // 西側連絡坑道',      x1: -13, y1: 0.0, z1: -17, x2: -13, y2: 0.0, z2: -5,  hw: 1.9, h: 2.9, underground: true  },
-  { id: 'south_link',name: 'SOUTH LINK // 南側連絡坑道',     x1: -13, y1: 0.0, z1: -5,  x2: 0,   y2: 0.0, z2: -5,  hw: 1.9, h: 2.9, underground: true  },
-  { id: 'face_room', name: 'WORKING FACE // 奥部採掘切羽',   x1: 0,   y1: 0.0, z1: -24, x2: 0,   y2: 0.0, z2: -34, hw: 4.8, h: 4.4, underground: true  },
-];
-
-// 点(x, z)から線分(x1,z1)-(x2,z2)への最近接パラメータtと距離・床高さ
-function projectOntoSegment(x, z, s) {
-  const dx = s.x2 - s.x1, dz = s.z2 - s.z1;
-  const lenSq = dx * dx + dz * dz;
-  const t = lenSq > 0 ? Math.max(0, Math.min(1, ((x - s.x1) * dx + (z - s.z1) * dz) / lenSq)) : 0;
-  const px = s.x1 + t * dx;
-  const pz = s.z1 + t * dz;
-  const py = s.y1 + t * (s.y2 - s.y1);
-  const dist = Math.hypot(x - px, z - pz);
-  return { t, px, pz, py, dist };
-}
-
-// 地上自然地形の高さ（坑道・坑口と重ならない谷あいの丘陵）
-function getNaturalHillHeight(x, z) {
-  let h = 6.0;
-  h += Math.sin(x * 0.075 + 0.4) * Math.cos(z * 0.075 - 0.3) * 2.8;
-  h += Math.sin(x * 0.17 - 0.8) * Math.sin(z * 0.15 + 0.6) * 1.1;
-
-  // 坑口（0, 12）の背後は山肌として盛り上がる
-  if (z < 12.0) {
-    const backDist = Math.min(28.0, 12.0 - z);
-    h += Math.pow(backDist, 1.2) * 0.42;
-  }
-
-  // 坑口前広場（x ∈ [-9, 9], z ∈ [10, 34]）はなだらかな造成地に合わせる
-  const yardDx = Math.max(0, Math.abs(x) - 4.0);
-  const yardDz = z < 11.0 ? (11.0 - z) : (z > 32.0 ? (z - 32.0) : 0.0);
-  const yardDist = Math.hypot(yardDx, yardDz);
-  if (yardDist < 9.0) {
-    const blend = yardDist / 9.0;
-    const smooth = blend * blend * (3 - 2 * blend);
-    const roadY = 5.6 + Math.max(0, Math.min(1, (z - 12.0) / 16.0)) * 0.6;
-    h = roadY * (1.0 - smooth) + h * smooth;
-  }
-
-  return h;
-}
-
-// 統一高さ関数 H(x, z)：坑道床と地上地形を矛盾なく返す
-function getUnifiedFloorHeight(x, z) {
-  // まず地下セグメント（z < 12.2）の床を優先判定
-  if (z < 12.2) {
-    let bestPy = null;
-    let bestDist = Infinity;
-    for (const s of segments) {
-      if (!s.underground) continue;
-      const pr = projectOntoSegment(x, z, s);
-      if (pr.dist <= s.hw + 0.45 && pr.dist < bestDist) {
-        bestDist = pr.dist;
-        bestPy = pr.py;
-      }
-    }
-    if (bestPy !== null) {
-      return { y: bestPy, underground: true };
-    }
-  }
-
-  // 地上アプローチ道（z >= 12.0）
-  const app = segments[0];
-  const prApp = projectOntoSegment(x, z, app);
-  if (prApp.dist <= app.hw + 0.5 && z >= 11.8) {
-    return { y: prApp.py, underground: false };
-  }
-
-  return { y: getNaturalHillHeight(x, z), underground: false };
-}
-
-// ============================================================================
-// 3. 自然岩盤シェーダー＆空シェーダー（気持ち悪い模様ゼロ・落ち着いた質感）
-// ============================================================================
-const SKY_TOP = new THREE.Color(0x5c86b5);
-const SKY_HORIZON = new THREE.Color(0xc2d0dc);
-const SUN_DIR = new THREE.Vector3(0.42, 0.74, 0.52).normalize();
-const SURFACE_FOG = new THREE.Color(0xa8b8c6);
-const UNDERGROUND_FOG = new THREE.Color(0x0c0b0a);
-
-const lanternData = [
-  { pos: new THREE.Vector3(-1.75, 2.35, -3.5),  color: new THREE.Color(1.0, 0.68, 0.28), intensity: 2.3 },
-  { pos: new THREE.Vector3(7.5,   2.15, -9.75), color: new THREE.Color(1.0, 0.65, 0.25), intensity: 2.0 },
-  { pos: new THREE.Vector3(14.1,  2.15, -14.5), color: new THREE.Color(1.0, 0.66, 0.26), intensity: 1.9 },
-  { pos: new THREE.Vector3(-7.0,  2.15, -17.75),color: new THREE.Color(0.95, 0.62, 0.28), intensity: 2.0 },
-  { pos: new THREE.Vector3(-1.75, 2.35, -21.0), color: new THREE.Color(1.0, 0.66, 0.26), intensity: 2.1 },
-  { pos: new THREE.Vector3(0.0,   3.3,  -29.5), color: new THREE.Color(1.0, 0.72, 0.34), intensity: 2.4 },
-];
-
-const sharedUniforms = {
-  uTime: { value: 0 },
-  uCamPos: { value: new THREE.Vector3(0, 7.85, 25) },
-  uTorchPos: { value: new THREE.Vector3(0, 7.8, 25) },
-  uTorchDir: { value: new THREE.Vector3(0, 0, -1) },
-  uTorchOn: { value: 1.0 },
-  uUndergroundMix: { value: 0.0 },
-  uLanternPositions: { value: lanternData.map(d => d.pos.clone()) },
-  uLanternColors: { value: lanternData.map(d => d.color.clone()) },
-  uLanternIntensities: { value: lanternData.map(d => d.intensity) },
-  uFogColor: { value: SURFACE_FOG.clone() },
-  uFogDensity: { value: 0.014 },
-};
-
-function createNaturalRockMaterial() {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: sharedUniforms.uTime,
-      uCamPos: sharedUniforms.uCamPos,
-      uTorchPos: sharedUniforms.uTorchPos,
-      uTorchDir: sharedUniforms.uTorchDir,
-      uTorchOn: sharedUniforms.uTorchOn,
-      uUndergroundMix: sharedUniforms.uUndergroundMix,
-      uLanternPositions: sharedUniforms.uLanternPositions,
-      uLanternColors: sharedUniforms.uLanternColors,
-      uLanternIntensities: sharedUniforms.uLanternIntensities,
-      uFogColor: sharedUniforms.uFogColor,
-      uFogDensity: sharedUniforms.uFogDensity,
-    },
-    vertexShader: /* glsl */`
-      varying vec3 vWorldPos;
-      varying vec3 vWorldNormal;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        vWorldNormal = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */`
-      precision highp float;
-      varying vec3 vWorldPos;
-      varying vec3 vWorldNormal;
-
-      uniform float uTime;
-      uniform vec3 uCamPos;
-      uniform vec3 uTorchPos;
-      uniform vec3 uTorchDir;
-      uniform float uTorchOn;
-      uniform float uUndergroundMix;
-      uniform vec3 uLanternPositions[6];
-      uniform vec3 uLanternColors[6];
-      uniform float uLanternIntensities[6];
-      uniform vec3 uFogColor;
-      uniform float uFogDensity;
-
-      float hash31(vec3 p) {
-        p = fract(p * 0.1031);
-        p += dot(p, p.yzx + 33.33);
-        return fract((p.x + p.y) * p.z);
-      }
-
-      float noise3(vec3 x) {
-        vec3 i = floor(x);
-        vec3 f = fract(x);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
-              mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
-          mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
-              mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
-          f.z
-        );
-      }
-
-      float fbm3(vec3 p) {
-        float v = 0.0;
-        float a = 0.5;
-        for (int i = 0; i < 4; i++) {
-          v += a * noise3(p);
-          p = p * 2.04 + vec3(11.3, 6.7, 4.9);
-          a *= 0.5;
+    function disposeObject(root) {
+      root.traverse((child) => {
+        if (child.isMesh) {
+          child.geometry?.dispose();
+          if (Array.isArray(child.material)) {
+            child.material.forEach((mat) => mat?.dispose());
+          } else {
+            child.material?.dispose();
+          }
         }
-        return v;
+      });
+    }
+
+    function loadGlbFile(file) {
+      if (!file) return;
+      clearError();
+
+      if (!file.name.toLowerCase().endsWith('.glb')) {
+        showError('.glb ファイルを選択してください。');
+        return;
       }
 
-      vec3 evalPointOrSpot(vec3 pos, vec3 N, vec3 V, vec3 albedo, float rough, vec3 lPos, vec3 lCol, float lInt, float spotCos) {
-        vec3 toL = lPos - pos;
-        float dist = length(toL);
-        vec3 L = toL / max(dist, 0.0001);
-        float NdotL = max(dot(N, L), 0.0);
-        if (NdotL <= 0.0) return vec3(0.0);
+      if (currentObjectUrl) {
+        URL.revokeObjectURL(currentObjectUrl);
+      }
 
-        float atten = lInt / (1.0 + 0.18 * dist + 0.10 * dist * dist);
-        if (spotCos > -0.99) {
-          float spot = smoothstep(spotCos, spotCos + 0.16, dot(-L, normalize(uTorchDir)));
-          atten *= spot;
+      currentObjectUrl = URL.createObjectURL(file);
+      fileNameEl.textContent = file.name;
+
+      loader.load(
+        currentObjectUrl,
+        (gltf) => {
+          if (currentModel) {
+            scene.remove(currentModel);
+            disposeObject(currentModel);
+            currentModel = null;
+          }
+          mixer = null;
+
+          currentModel = gltf.scene;
+          scene.add(currentModel);
+          fitCameraToObject(currentModel);
+
+          if (gltf.animations && gltf.animations.length > 0) {
+            mixer = new THREE.AnimationMixer(currentModel);
+            const action = mixer.clipAction(gltf.animations[0]);
+            action.play();
+          }
+        },
+        undefined,
+        (err) => {
+          console.error(err);
+          showError('GLBファイルの読み込みに失敗しました。');
         }
-        vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), mix(80.0, 10.0, rough)) * (1.0 - rough * 0.75);
-        return (albedo * NdotL + vec3(0.75, 0.78, 0.82) * spec * 0.28) * lCol * atten;
-      }
-
-      void main() {
-        vec3 p = vWorldPos;
-        vec3 baseN = normalize(vWorldNormal);
-
-        // 細かな岩粒とゆるやかな層理のみ
-        float nMacro = fbm3(p * 0.35);
-        float nMed   = fbm3(p * 1.6);
-        float nFine  = noise3(p * 8.0);
-        float strata = sin(p.y * 2.6 + nMacro * 1.8) * 0.5 + 0.5;
-
-        // 控えめな法線摂動（不自然な波紋にならないよう弱めに設定）
-        float eps = 0.07;
-        float h0 = nMed * 0.6 + nFine * 0.4;
-        float hx = fbm3((p + vec3(eps, 0.0, 0.0)) * 1.6) * 0.6 + noise3((p + vec3(eps, 0.0, 0.0)) * 8.0) * 0.4;
-        float hy = fbm3((p + vec3(0.0, eps, 0.0)) * 1.6) * 0.6 + noise3((p + vec3(0.0, eps, 0.0)) * 8.0) * 0.4;
-        float hz = fbm3((p + vec3(0.0, 0.0, eps)) * 1.6) * 0.6 + noise3((p + vec3(0.0, 0.0, eps)) * 8.0) * 0.4;
-        vec3 grad = vec3(hx - h0, hy - h0, hz - h0) / eps;
-        vec3 N = normalize(baseN - (grad - baseN * dot(grad, baseN)) * 0.06);
-
-        // 落ち着いた自然石のトーン
-        vec3 darkRock = vec3(0.095, 0.090, 0.085);
-        vec3 warmRock = vec3(0.175, 0.150, 0.125);
-        vec3 coolRock = vec3(0.125, 0.128, 0.134);
-
-        vec3 albedo = mix(darkRock, warmRock, strata * 0.35 + nMacro * 0.65);
-        albedo = mix(albedo, coolRock, smoothstep(0.45, 0.8, nMed) * 0.3);
-
-        // 地上の草土・苔（上向き面かつ地上側）
-        float upFacing = smoothstep(0.55, 0.92, baseN.y);
-        float isOutdoorSurface = (1.0 - uUndergroundMix) * step(4.5, p.y);
-        vec3 grassSoil = mix(vec3(0.14, 0.12, 0.09), vec3(0.11, 0.18, 0.08), smoothstep(0.35, 0.72, nMacro));
-        // 坑口前広場（|x|<3.5, z in [11, 29]）は砂利・踏み固められた土道
-        float onTrail = (1.0 - smoothstep(2.2, 4.2, abs(p.x))) * smoothstep(10.5, 13.0, p.z) * (1.0 - smoothstep(28.0, 31.0, p.z));
-        vec3 trailSoil = vec3(0.19, 0.17, 0.14);
-        vec3 outdoorGround = mix(grassSoil, trailSoil, onTrail);
-        albedo = mix(albedo, outdoorGround, upFacing * isOutdoorSurface * 0.85);
-
-        // 地下の湿り気
-        float damp = uUndergroundMix * (0.2 + 0.3 * nMed);
-        albedo *= mix(1.0, 0.76, damp);
-        float rough = mix(0.88, 0.45, damp);
-
-        vec3 V = normalize(uCamPos - p);
-
-        // 太陽光（地上および坑口付近）
-        float skyFactor = 1.0 - uUndergroundMix;
-        vec3 sunDir = normalize(vec3(0.42, 0.74, 0.52));
-        float sunNdotL = max(dot(N, sunDir), 0.0);
-        float portalReach = smoothstep(6.0, 13.5, p.z) * smoothstep(3.5, 6.2, p.y);
-        float sunWeight = max(skyFactor, portalReach * 0.8);
-        vec3 sunLight = albedo * sunNdotL * vec3(1.0, 0.94, 0.82) * 1.35 * sunWeight;
-
-        // 環境光
-        vec3 skyAmb = mix(vec3(0.22, 0.25, 0.29), vec3(0.42, 0.48, 0.56), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
-        vec3 caveAmb = vec3(0.065, 0.062, 0.068);
-        vec3 color = albedo * mix(caveAmb, skyAmb, skyFactor) + sunLight;
-
-        // ヘルメットライト
-        if (uTorchOn > 0.5) {
-          float tStr = mix(0.35, 3.6, uUndergroundMix);
-          color += evalPointOrSpot(p, N, V, albedo, rough, uTorchPos, vec3(1.0, 0.92, 0.78), tStr, 0.84);
-        }
-
-        // 坑道ランタン
-        for (int i = 0; i < 6; i++) {
-          float fl = 0.92 + 0.08 * sin(uTime * 7.5 + float(i) * 3.1);
-          color += evalPointOrSpot(p, N, V, albedo, rough, uLanternPositions[i], uLanternColors[i], uLanternIntensities[i] * fl, -1.0);
-        }
-
-        // フォグ
-        float distCam = length(uCamPos - p);
-        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * distCam * distCam);
-        color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
-
-        gl_FragColor = vec4(color, 1.0);
-      }
-    `
-  });
-}
-
-function createSkyDomeMaterial() {
-  return new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    uniforms: {
-      uTopColor: { value: SKY_TOP.clone() },
-      uHorizonColor: { value: SKY_HORIZON.clone() },
-      uSunDir: { value: SUN_DIR.clone() },
-      uUndergroundMix: { value: 0.0 },
-    },
-    vertexShader: /* glsl */`
-      varying vec3 vDir;
-      void main() {
-        vDir = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */`
-      precision highp float;
-      varying vec3 vDir;
-      uniform vec3 uTopColor;
-      uniform vec3 uHorizonColor;
-      uniform vec3 uSunDir;
-      uniform float uUndergroundMix;
-
-      void main() {
-        float h = clamp(vDir.y, 0.0, 1.0);
-        vec3 sky = mix(uHorizonColor, uTopColor, pow(h, 0.6));
-        float sunAmt = max(dot(normalize(vDir), normalize(uSunDir)), 0.0);
-        sky += vec3(1.0, 0.92, 0.74) * pow(sunAmt, 64.0) * 0.85;
-        sky += vec3(1.0, 0.86, 0.62) * pow(sunAmt, 10.0) * 0.14;
-        gl_FragColor = vec4(mix(sky, vec3(0.03, 0.03, 0.035), uUndergroundMix), 1.0);
-      }
-    `
-  });
-}
-
-// ============================================================================
-// 4. シーン・カメラ・レンダラー初期化
-// ============================================================================
-const container = document.getElementById('canvas-container');
-const scene = new THREE.Scene();
-scene.background = SURFACE_FOG.clone();
-scene.fog = new THREE.FogExp2(SURFACE_FOG.getHex(), 0.014);
-
-const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.08, 160);
-camera.rotation.order = 'YXZ';
-
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
-container.appendChild(renderer.domElement);
-
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.14,
-  0.45,
-  0.88
-);
-composer.addPass(bloomPass);
-
-const skyMat = createSkyDomeMaterial();
-const skyDome = new THREE.Mesh(new THREE.SphereGeometry(130, 32, 24), skyMat);
-scene.add(skyDome);
-
-// ============================================================================
-// 5. 地形・坑道セグメント・坑口・支保工・レール・鉱車・樹木構築
-// ============================================================================
-const rockMat = createNaturalRockMaterial();
-const woodTex = createWoodTextures();
-const metalTex = createMetalTextures();
-const signTex = createPortalSignTexture();
-
-const woodMat = new THREE.MeshStandardMaterial({
-  map: woodTex.map,
-  normalMap: woodTex.normalMap,
-  normalScale: new THREE.Vector2(1.0, 1.0),
-  roughness: 0.85,
-  metalness: 0.04,
-});
-
-const ironMat = new THREE.MeshStandardMaterial({
-  map: metalTex.map,
-  normalMap: metalTex.normalMap,
-  normalScale: new THREE.Vector2(0.9, 0.9),
-  roughness: 0.54,
-  metalness: 0.8,
-});
-
-const signMat = new THREE.MeshStandardMaterial({
-  map: signTex,
-  roughness: 0.78,
-  metalness: 0.05,
-});
-
-const foliageMat = new THREE.MeshStandardMaterial({
-  color: 0x34522a,
-  roughness: 0.86,
-  metalness: 0.02,
-});
-
-// 地上地形メッシュ（getNaturalHillHeight と完全一致）
-function buildTerrainMesh() {
-  const geo = new THREE.PlaneGeometry(160, 160, 110, 110);
-  geo.rotateX(-Math.PI * 0.5);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    pos.setY(i, getNaturalHillHeight(x, z));
-  }
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, rockMat);
-  scene.add(mesh);
-}
-buildTerrainMesh();
-
-// 山あいの木々（道や坑口前広場は避ける）
-function buildTrees() {
-  const rng = mulberry32(44917);
-  const trunkGeo = new THREE.CylinderGeometry(0.14, 0.24, 2.5, 7);
-  const crownGeo = new THREE.ConeGeometry(1.35, 3.2, 8);
-
-  for (let i = 0; i < 48; i++) {
-    const x = (rng() - 0.5) * 72;
-    const z = 10 + rng() * 34;
-    // 坑口前広場（|x| < 5.5, z < 34）とスタート地点（x=0, z=26）を避ける
-    if (Math.abs(x) < 5.5 && z < 34) continue;
-    if (Math.hypot(x, z - 26) < 4.0) continue;
-
-    const gy = getNaturalHillHeight(x, z);
-    const tree = new THREE.Group();
-    tree.position.set(x, gy, z);
-    const s = 0.78 + rng() * 0.62;
-    tree.scale.setScalar(s);
-
-    const trunk = new THREE.Mesh(trunkGeo, woodMat);
-    trunk.position.y = 1.25;
-    tree.add(trunk);
-
-    const c1 = new THREE.Mesh(crownGeo, foliageMat);
-    c1.position.y = 2.7;
-    const c2 = new THREE.Mesh(crownGeo, foliageMat);
-    c2.position.y = 3.95;
-    c2.scale.setScalar(0.75);
-    tree.add(c1, c2);
-
-    scene.add(tree);
-  }
-}
-buildTrees();
-
-// 各坑道セグメントの床・天井・左右壁（床上面が s.y1 -> s.y2 に一致）
-const tunnelGroup = new THREE.Group();
-scene.add(tunnelGroup);
-
-function buildWallSlab(w, h, d, segZ, seed) {
-  const geo = new THREE.BoxGeometry(w, h, d, 2, 4, segZ);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
-    // 部屋の「内側」面は通路幅を狭めすぎないよう微細な凹凸にとどめる
-    const n = Math.sin(vx * 2.1 + vz * 1.4 + seed) * Math.cos(vy * 2.5 - seed * 0.5) * 0.06;
-    pos.setX(i, vx + n);
-    pos.setY(i, vy + n * 0.6);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function addSegmentGeometry(s) {
-  const dx = s.x2 - s.x1, dy = s.y2 - s.y1, dz = s.z2 - s.z1;
-  const horizLen = Math.hypot(dx, dz);
-  const fullLen = Math.hypot(horizLen, dy);
-  const cx = (s.x1 + s.x2) * 0.5;
-  const cy = (s.y1 + s.y2) * 0.5;
-  const cz = (s.z1 + s.z2) * 0.5;
-
-  const g = new THREE.Group();
-  g.position.set(cx, cy, cz);
-  g.rotation.y = Math.atan2(dx, dz);
-  g.rotation.x = -Math.atan2(dy, horizLen);
-
-  const segZ = Math.max(6, Math.floor(fullLen * 1.2));
-  const wallThick = 1.0;
-
-  // 床：上面がローカル y = 0 になるよう配置（高さ0.6、中心 y = -0.3）
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(s.hw * 2 + 1.2, 0.6, fullLen + 0.6), rockMat);
-  floor.position.set(0, -0.3, 0);
-  g.add(floor);
-
-  if (s.underground) {
-    // 天井：下面がローカル y = s.h になるよう配置
-    const ceil = new THREE.Mesh(new THREE.BoxGeometry(s.hw * 2 + 1.2, 0.7, fullLen + 0.6), rockMat);
-    ceil.position.set(0, s.h + 0.35, 0);
-    g.add(ceil);
-
-    // 左壁・右壁
-    const leftWall = new THREE.Mesh(buildWallSlab(wallThick, s.h + 0.6, fullLen + 0.6, segZ, cx + 11), rockMat);
-    leftWall.position.set(-s.hw - wallThick * 0.5, s.h * 0.5, 0);
-    g.add(leftWall);
-
-    const rightWall = new THREE.Mesh(buildWallSlab(wallThick, s.h + 0.6, fullLen + 0.6, segZ, cz + 23), rockMat);
-    rightWall.position.set(s.hw + wallThick * 0.5, s.h * 0.5, 0);
-    g.add(rightWall);
-  }
-
-  tunnelGroup.add(g);
-}
-
-segments.forEach(addSegmentGeometry);
-
-// 坑口（z=12.0, y=5.6）の石積み/岩壁ポータルと木製看板
-function buildAditPortal() {
-  const portalY = 5.6;
-  const portalZ = 12.0;
-
-  // 坑口左右の岩壁（中央の通路幅 hw=2.3 を開ける）
-  const leftPier = new THREE.Mesh(new THREE.BoxGeometry(10.0, 8.0, 2.2), rockMat);
-  leftPier.position.set(-7.3, portalY + 3.2, portalZ);
-  const rightPier = new THREE.Mesh(new THREE.BoxGeometry(10.0, 8.0, 2.2), rockMat);
-  rightPier.position.set(7.3, portalY + 3.2, portalZ);
-  const lintelRock = new THREE.Mesh(new THREE.BoxGeometry(5.0, 4.2, 2.2), rockMat);
-  lintelRock.position.set(0, portalY + 5.3, portalZ);
-  tunnelGroup.add(leftPier, rightPier, lintelRock);
-
-  // 坑口看板（南向き +Z を向く）
-  const signBoard = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.6, 0.08), signMat);
-  signBoard.position.set(0, portalY + 3.55, portalZ + 0.25);
-  tunnelGroup.add(signBoard);
-}
-buildAditPortal();
-
-// 行き止まり終端の岩壁（床 y=0.0 にしっかり接地）
-function addTerminalWall(x, y, z, w, h, rotY = 0) {
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, 1.4), rockMat);
-  wall.position.set(x, y + h * 0.5 - 0.1, z);
-  wall.rotation.y = rotY;
-  tunnelGroup.add(wall);
-}
-addTerminalWall(0, 0, -34.5, 10.6, 4.8, 0);
-addTerminalWall(15, 0, -20.4, 4.4, 3.4, 0);
-addTerminalWall(15.4, 0, -9, 4.4, 3.4, Math.PI * 0.5);
-
-// 木組み支保工：両脚の底面が必ず床面 y に接地するよう構築
-function addGroundedTimberSet(x, z, hw, h, rotY = 0, pitch = 0) {
-  const baseFloorY = getUnifiedFloorHeight(x, z).y;
-  const g = new THREE.Group();
-  g.position.set(x, baseFloorY, z);
-  g.rotation.y = rotY;
-  g.rotation.x = pitch;
-
-  const legLen = h + 0.08; // 床にわずかに食い込ませて浮きを完全防止
-  const legGeo = new THREE.CylinderGeometry(0.11, 0.13, legLen, 8);
-
-  const legL = new THREE.Mesh(legGeo, woodMat);
-  legL.position.set(-hw + 0.14, legLen * 0.5 - 0.04, 0);
-
-  const legR = new THREE.Mesh(legGeo, woodMat);
-  legR.position.set(hw - 0.14, legLen * 0.5 - 0.04, 0);
-
-  const capGeo = new THREE.CylinderGeometry(0.115, 0.115, hw * 2.0 + 0.24, 8);
-  capGeo.rotateZ(Math.PI * 0.5);
-  const cap = new THREE.Mesh(capGeo, woodMat);
-  cap.position.set(0, h - 0.06, 0);
-
-  g.add(legL, legR, cap);
-  tunnelGroup.add(g);
-}
-
-// 坑口・斜坑・坑道各所に接地支保工を配置
-addGroundedTimberSet(0, 12.0, 2.28, 3.25, 0, 0);
-for (const z of [8.5, 5.0, 1.5]) {
-  const fy = getUnifiedFloorHeight(0, z).y;
-  const slopePitch = -Math.atan2(-5.6, 14.0);
-  const g = new THREE.Group();
-  g.position.set(0, fy, z);
-  g.rotation.x = slopePitch;
-  const legGeo = new THREE.CylinderGeometry(0.11, 0.13, 3.35, 8);
-  const l1 = new THREE.Mesh(legGeo, woodMat); l1.position.set(-2.12, 1.62, 0);
-  const l2 = new THREE.Mesh(legGeo, woodMat); l2.position.set(2.12, 1.62, 0);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 4.5, 8), woodMat);
-  cap.rotation.z = Math.PI * 0.5;
-  cap.position.set(0, 3.2, 0);
-  g.add(l1, l2, cap);
-  tunnelGroup.add(g);
-}
-for (const z of [-5.5, -13.0, -20.5]) {
-  addGroundedTimberSet(0, z, 2.25, 3.15, 0, 0);
-}
-for (const x of [4.5, 10.5]) {
-  addGroundedTimberSet(x, -9.0, 1.95, 2.9, Math.PI * 0.5, 0);
-}
-for (const x of [-4.5, -9.5]) {
-  addGroundedTimberSet(x, -17.0, 1.95, 2.9, Math.PI * 0.5, 0);
-}
-
-// レール・鉱車・積まれた坑木（すべて床高さに一致）
-const colliders = [];
-function addBoxCollider(cx, cz, w, d) {
-  colliders.push({ minX: cx - w * 0.5, maxX: cx + w * 0.5, minZ: cz - d * 0.5, maxZ: cz + d * 0.5 });
-}
-
-function buildRailLine(x1, y1, z1, x2, y2, z2, gauge = 0.84) {
-  const dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
-  const horiz = Math.hypot(dx, dz);
-  const len = Math.hypot(horiz, dy);
-  const g = new THREE.Group();
-  g.position.set((x1 + x2) * 0.5, (y1 + y2) * 0.5, (z1 + z2) * 0.5);
-  g.rotation.y = Math.atan2(dx, dz);
-  g.rotation.x = -Math.atan2(dy, horiz);
-
-  const railGeo = new THREE.BoxGeometry(0.045, 0.05, len);
-  const rL = new THREE.Mesh(railGeo, ironMat); rL.position.set(-gauge * 0.5, 0.05, 0);
-  const rR = new THREE.Mesh(railGeo, ironMat); rR.position.set(gauge * 0.5, 0.05, 0);
-  g.add(rL, rR);
-
-  const count = Math.floor(len / 0.65);
-  const slGeo = new THREE.BoxGeometry(gauge + 0.4, 0.035, 0.15);
-  for (let i = 0; i <= count; i++) {
-    const sl = new THREE.Mesh(slGeo, woodMat);
-    sl.position.set(0, 0.017, -len * 0.5 + (i / Math.max(count, 1)) * len);
-    g.add(sl);
-  }
-  scene.add(g);
-}
-
-buildRailLine(0.2, 5.8, 20.0, 0.2, 5.6, 12.0, 0.84);
-buildRailLine(0.2, 5.6, 12.0, 0.2, 0.0, -2.0, 0.84);
-buildRailLine(0.2, 0.0, -2.0, 0.2, 0.0, -24.0, 0.84);
-buildRailLine(0.2, 0.0, -9.0, 14.0, 0.0, -9.0, 0.82);
-
-function buildMineCart(x, z, rotY = 0) {
-  const fy = getUnifiedFloorHeight(x, z).y;
-  const cart = new THREE.Group();
-  cart.position.set(x, fy + 0.05, z);
-  cart.rotation.y = rotY;
-
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.11, 1.4), ironMat);
-  chassis.position.y = 0.22;
-  cart.add(chassis);
-
-  const wheelGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.06, 12);
-  wheelGeo.rotateZ(Math.PI * 0.5);
-  for (const [wx, wy, wz] of [[-0.45, 0.125, -0.44], [0.45, 0.125, -0.44], [-0.45, 0.125, 0.44], [0.45, 0.125, 0.44]]) {
-    const w = new THREE.Mesh(wheelGeo, ironMat);
-    w.position.set(wx, wy, wz);
-    cart.add(w);
-  }
-
-  const tub = new THREE.Group();
-  tub.position.y = 0.58;
-  const f = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.54, 0.065), ironMat); f.position.set(0, 0, 0.65); f.rotation.x = -0.1;
-  const b = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.54, 0.065), ironMat); b.position.set(0, 0, -0.65); b.rotation.x = 0.1;
-  const l = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.54, 1.34), ironMat); l.position.set(-0.42, 0, 0); l.rotation.z = -0.1;
-  const r = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.54, 1.34), ironMat); r.position.set(0.42, 0, 0); r.rotation.z = 0.1;
-  tub.add(f, b, l, r);
-
-  const ore = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 1), rockMat);
-  ore.position.set(0, 0.18, 0);
-  ore.scale.set(0.95, 0.55, 1.15);
-  tub.add(ore);
-
-  cart.add(tub);
-  scene.add(cart);
-  addBoxCollider(x, z, 1.15, 1.65);
-}
-
-buildMineCart(0.2, -11.8, 0.04);
-buildMineCart(9.5, -9.0, Math.PI * 0.5);
-
-// 坑道ランタン器具＆PointLight
-const lanternLights = [];
-const lanternBulbs = [];
-lanternData.forEach((d) => {
-  const g = new THREE.Group();
-  g.position.copy(d.pos);
-
-  const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.22), ironMat);
-  bracket.position.y = 0.13;
-  g.add(bracket);
-
-  const bulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.07, 10, 10),
-    new THREE.MeshBasicMaterial({ color: d.color })
-  );
-  g.add(bulb);
-  scene.add(g);
-  lanternBulbs.push(bulb);
-
-  const pt = new THREE.PointLight(d.color, d.intensity * 1.25, 10.5, 1.8);
-  pt.position.copy(d.pos);
-  scene.add(pt);
-  lanternLights.push(pt);
-});
-
-const headSpot = new THREE.SpotLight(0xffe6bd, 7.5, 20, Math.PI * 0.26, 0.55, 1.5);
-scene.add(headSpot);
-scene.add(headSpot.target);
-
-// ============================================================================
-// 6. プレイヤー制御（坑道前広場スタート・自由出入り・確実な壁/障害物判定）
-// ============================================================================
-const startFloor = getUnifiedFloorHeight(0, 25.0).y;
-const player = {
-  pos: new THREE.Vector3(0, startFloor, 25.0),
-  yaw: 0, // 0 = -Z（坑口・鉱山内部方向）
-  pitch: -0.03,
-  radius: 0.42,
-  eyeHeight: 1.65,
-  bobPhase: 0,
-  torchOn: true,
-  lanternsOn: true,
-  underground: false,
-};
-
-const keys = new Set();
-window.addEventListener('keydown', (e) => {
-  keys.add(e.code);
-  if (e.code === 'KeyF') toggleTorch();
-  if (e.code === 'KeyE') toggleLanterns();
-});
-window.addEventListener('keyup', (e) => keys.delete(e.code));
-
-let isDragging = false, lastX = 0, lastY = 0;
-const SENSITIVITY = 0.0023;
-
-function applyLook(dx, dy) {
-  player.yaw -= dx * SENSITIVITY;
-  player.pitch -= dy * SENSITIVITY;
-  const limit = Math.PI * 0.46;
-  player.pitch = Math.max(-limit, Math.min(limit, player.pitch));
-}
-
-renderer.domElement.addEventListener('mousedown', (e) => {
-  if (e.button !== 0) return;
-  isDragging = true;
-  lastX = e.clientX;
-  lastY = e.clientY;
-  if (document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
-    try { const p = renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
-  }
-});
-window.addEventListener('mouseup', () => { isDragging = false; });
-window.addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement === renderer.domElement) {
-    applyLook(e.movementX || 0, e.movementY || 0);
-  } else if (isDragging) {
-    applyLook(e.clientX - lastX, e.clientY - lastY);
-    lastX = e.clientX;
-    lastY = e.clientY;
-  }
-});
-
-// タッチ操作
-let joyId = null, joyVec = { x: 0, y: 0 };
-const joyZone = document.getElementById('joy-zone');
-const joyKnob = document.getElementById('joy-knob');
-
-function updateJoy(t) {
-  const r = joyZone.getBoundingClientRect();
-  const maxR = r.width * 0.36;
-  let dx = t.clientX - (r.left + r.width * 0.5);
-  let dy = t.clientY - (r.top + r.height * 0.5);
-  const d = Math.hypot(dx, dy);
-  if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
-  joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
-  joyVec.x = dx / maxR;
-  joyVec.y = dy / maxR;
-}
-joyZone.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; joyId = t.identifier; updateJoy(t); }, { passive: true });
-joyZone.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === joyId) updateJoy(t); }, { passive: true });
-const resetJoy = (e) => { for (const t of e.changedTouches) if (t.identifier === joyId) { joyId = null; joyVec = { x: 0, y: 0 }; joyKnob.style.transform = 'translate(0px,0px)'; } };
-joyZone.addEventListener('touchend', resetJoy);
-joyZone.addEventListener('touchcancel', resetJoy);
-
-let lookId = null, lastTX = 0, lastTY = 0;
-const lookZone = document.getElementById('look-zone');
-lookZone.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; lookId = t.identifier; lastTX = t.clientX; lastTY = t.clientY; }, { passive: true });
-lookZone.addEventListener('touchmove', (e) => {
-  for (const t of e.changedTouches) {
-    if (t.identifier === lookId) {
-      applyLook((t.clientX - lastTX) * 1.4, (t.clientY - lastTY) * 1.4);
-      lastTX = t.clientX; lastTY = t.clientY;
-      break;
+      );
     }
-  }
-}, { passive: true });
-const resetLook = (e) => { for (const t of e.changedTouches) if (t.identifier === lookId) lookId = null; };
-lookZone.addEventListener('touchend', resetLook);
-lookZone.addEventListener('touchcancel', resetLook);
 
-const promptEl = document.getElementById('prompt-msg');
-let promptTimer = null;
-function showPrompt(msg) {
-  promptEl.textContent = msg;
-  promptEl.classList.add('visible');
-  clearTimeout(promptTimer);
-  promptTimer = setTimeout(() => promptEl.classList.remove('visible'), 1500);
-}
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      loadGlbFile(file);
+    });
 
-function toggleTorch() {
-  player.torchOn = !player.torchOn;
-  sharedUniforms.uTorchOn.value = player.torchOn ? 1.0 : 0.0;
-  headSpot.visible = player.torchOn;
-  showPrompt(player.torchOn ? 'ヘルメットライト：ON (F)' : 'ヘルメットライト：OFF (F)');
-}
-function toggleLanterns() {
-  player.lanternsOn = !player.lanternsOn;
-  const m = player.lanternsOn ? 1.0 : 0.0;
-  for (let i = 0; i < lanternData.length; i++) {
-    sharedUniforms.uLanternIntensities.value[i] = lanternData[i].intensity * m;
-    lanternLights[i].intensity = lanternData[i].intensity * 1.25 * m;
-    lanternBulbs[i].visible = player.lanternsOn;
-  }
-  showPrompt(player.lanternsOn ? '坑道ランタン：ON (E)' : '坑道ランタン：OFF (E)');
-}
-document.getElementById('btn-lamp').addEventListener('click', toggleTorch);
-document.getElementById('btn-lantern').addEventListener('click', toggleLanterns);
+    // ドラッグ＆ドロップ対応
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.add('active');
+    });
 
-const overlay = document.getElementById('overlay');
-document.getElementById('start-btn').addEventListener('click', () => {
-  overlay.classList.add('hidden');
-  if (renderer.domElement.requestPointerLock) {
-    try { const p = renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
-  }
-});
-
-// 位置(x, z)が地下坑道ネットワークの有効通路内か判定
-function isInsideMineNetwork(x, z, pad) {
-  for (const s of segments) {
-    if (!s.underground) continue;
-    const dx = s.x2 - s.x1, dz = s.z2 - s.z1;
-    const len = Math.hypot(dx, dz);
-    const ux = dx / len, uz = dz / len;
-    const rx = x - s.x1, rz = z - s.z1;
-    const along = rx * ux + rz * uz;
-    const perp = Math.abs(-rx * uz + rz * ux);
-    const lim = Math.max(0.4, s.hw - pad);
-    if (along >= -lim && along <= len + lim && perp <= lim) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// 軸ごとに独立した衝突判定（壁沿いスライドが滑らかでスタックしない）
-function moveWithSlidingCollision(dxMove, dzMove, radius) {
-  // 1) X軸移動
-  let tryX = player.pos.x + dxMove;
-  let tryZ = player.pos.z;
-
-  if (tryZ < 11.8) {
-    if (!isInsideMineNetwork(tryX, tryZ, radius)) {
-      tryX = player.pos.x;
-    }
-  } else {
-    tryX = Math.max(-28, Math.min(28, tryX));
-  }
-
-  for (const b of colliders) {
-    if (tryZ >= b.minZ - radius && tryZ <= b.maxZ + radius) {
-      if (tryX >= b.minX - radius && tryX <= b.maxX + radius) {
-        tryX = player.pos.x;
-        break;
+    window.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget === null) {
+        dropOverlay.classList.remove('active');
       }
-    }
-  }
-  player.pos.x = tryX;
+    });
 
-  // 2) Z軸移動
-  tryZ = player.pos.z + dzMove;
-  if (tryZ < 11.8) {
-    if (!isInsideMineNetwork(player.pos.x, tryZ, radius)) {
-      tryZ = player.pos.z;
-    }
-  } else {
-    tryZ = Math.max(11.8, Math.min(42, tryZ));
-  }
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.remove('active');
+      const file = e.dataTransfer?.files?.[0];
+      loadGlbFile(file);
+    });
 
-  for (const b of colliders) {
-    if (player.pos.x >= b.minX - radius && player.pos.x <= b.maxX + radius) {
-      if (tryZ >= b.minZ - radius && tryZ <= b.maxZ + radius) {
-        tryZ = player.pos.z;
-        break;
+    window.addEventListener('resize', () => {
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+      if (mixer) {
+        mixer.update(delta);
       }
+      controls.update();
+      renderer.render(scene, camera);
     }
-  }
-  player.pos.z = tryZ;
 
-  // 3) 統一高さ関数から床高さを取得
-  const f = getUnifiedFloorHeight(player.pos.x, player.pos.z);
-  player.pos.y = f.y;
-  player.underground = f.underground;
-}
-
-// ============================================================================
-// 7. レンダリングループ
-// ============================================================================
-const zoneBadgeEl = document.getElementById('zone-badge');
-const telemetryEl = document.getElementById('telemetry');
-const clock = new THREE.Clock();
-let frameAccum = 0, fpsCount = 0, currentFps = 60, ugBlend = 0.0;
-
-function getZoneLabel(x, z, ug) {
-  if (!ug) return z < 14.5 ? 'ADIT PORTAL // 坑口' : 'VALLEY TRAIL // 坑道前広場';
-  if (z <= -24.2) return 'WORKING FACE // 奥部採掘切羽';
-  if (x >= 13.0 && z < -9.5) return 'EAST FACE // 東北採掘横坑';
-  if (x > 2.5 && Math.abs(z + 9.0) < 2.2) return 'EAST DRIFT // 東側支坑道';
-  if (x < -11.0 && z >= -17.5 && z <= -4.5) return 'WEST LOOP // 西側連絡坑道';
-  if (x < -2.5 && Math.abs(z + 17.0) < 2.2) return 'WEST DRIFT // 西側支坑道';
-  if (z > -2.2) return 'ADIT RAMP // 降下斜坑';
-  return 'MAIN DRIFT // 運搬坑道';
-}
-
-function animate() {
-  requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const elapsed = clock.getElapsedTime();
-
-  let fwd = -joyVec.y, rgt = joyVec.x;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) fwd -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) rgt += 1;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) rgt -= 1;
-
-  const mag = Math.hypot(fwd, rgt);
-  if (mag > 1) { fwd /= mag; rgt /= mag; }
-
-  const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  const speed = sprint ? 5.8 : 3.5;
-
-  const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
-  const dxMove = (-sinY * fwd + cosY * rgt) * speed * dt;
-  const dzMove = (-cosY * fwd - sinY * rgt) * speed * dt;
-  moveWithSlidingCollision(dxMove, dzMove, player.radius);
-
-  if (mag > 0.05) player.bobPhase += dt * (sprint ? 12.5 : 8.8);
-  else player.bobPhase += dt * 1.4;
-  const bob = mag > 0.05 ? Math.sin(player.bobPhase) * 0.035 : Math.sin(player.bobPhase) * 0.004;
-
-  camera.position.set(player.pos.x, player.pos.y + player.eyeHeight + bob, player.pos.z);
-  camera.rotation.y = player.yaw;
-  camera.rotation.x = player.pitch;
-  skyDome.position.copy(camera.position);
-
-  // 地上⇔地下の環境遷移
-  const targetUg = player.underground ? 1.0 : 0.0;
-  ugBlend += (targetUg - ugBlend) * Math.min(1.0, dt * 6.0);
-  sharedUniforms.uUndergroundMix.value = ugBlend;
-  skyMat.uniforms.uUndergroundMix.value = ugBlend;
-
-  const fogCol = SURFACE_FOG.clone().lerp(UNDERGROUND_FOG, ugBlend);
-  const fogDens = 0.012 * (1.0 - ugBlend) + 0.038 * ugBlend;
-  sharedUniforms.uFogColor.value.copy(fogCol);
-  sharedUniforms.uFogDensity.value = fogDens;
-  scene.background.copy(fogCol);
-  scene.fog.color.copy(fogCol);
-  scene.fog.density = fogDens;
-
-  const lookDir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation).normalize();
-  const torchPos = camera.position.clone().addScaledVector(lookDir, 0.22).add(new THREE.Vector3(0, -0.08, 0));
-  headSpot.position.copy(torchPos);
-  headSpot.target.position.copy(torchPos).addScaledVector(lookDir, 8.0);
-  headSpot.intensity = player.torchOn ? (1.5 + ugBlend * 7.5) : 0.0;
-
-  sharedUniforms.uTime.value = elapsed;
-  sharedUniforms.uCamPos.value.copy(camera.position);
-  sharedUniforms.uTorchPos.value.copy(torchPos);
-  sharedUniforms.uTorchDir.value.copy(lookDir);
-
-  for (let i = 0; i < lanternData.length; i++) {
-    const fl = player.lanternsOn ? (0.92 + 0.08 * Math.sin(elapsed * 7.5 + i * 3.1)) : 0.0;
-    sharedUniforms.uLanternIntensities.value[i] = lanternData[i].intensity * fl;
-    lanternLights[i].intensity = lanternData[i].intensity * 1.25 * fl;
-  }
-
-  fpsCount++;
-  frameAccum += dt;
-  if (frameAccum >= 0.35) {
-    currentFps = Math.round(fpsCount / frameAccum);
-    fpsCount = 0;
-    frameAccum = 0;
-  }
-
-  zoneBadgeEl.textContent = getZoneLabel(player.pos.x, player.pos.z, player.underground);
-  const yStr = player.pos.y >= 0 ? `+${player.pos.y.toFixed(1)}m` : `${player.pos.y.toFixed(1)}m`;
-  telemetryEl.textContent =
-    `Y:${yStr} | X:${player.pos.x.toFixed(1)} Z:${player.pos.z.toFixed(1)} | LAMP:${player.torchOn ? 'ON' : 'OFF'} | ${currentFps} FPS`;
-
-  composer.render();
-}
-
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  composer.setSize(window.innerWidth, window.innerHeight);
-  bloomPass.setSize(window.innerWidth, window.innerHeight);
-});
-
-animate();
-</script>
+    animate();
+  </script>
 </body>
 </html>
