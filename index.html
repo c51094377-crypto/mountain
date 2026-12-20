@@ -34,8 +34,8 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 12px;
-      background: rgba(24, 27, 34, 0.88);
+      gap: 10px;
+      background: rgba(24, 27, 34, 0.9);
       backdrop-filter: blur(8px);
       border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 10px;
@@ -69,7 +69,7 @@
     .file-name {
       font-size: 13px;
       color: #cbd5e1;
-      max-width: 180px;
+      max-width: 160px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -78,11 +78,11 @@
     .control-group {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       font-size: 12px;
       color: #cbd5e1;
       border-left: 1px solid rgba(255, 255, 255, 0.12);
-      padding-left: 12px;
+      padding-left: 10px;
     }
 
     .btn, select {
@@ -90,7 +90,7 @@
       color: #f8fafc;
       border: 1px solid rgba(255, 255, 255, 0.15);
       border-radius: 6px;
-      padding: 5px 9px;
+      padding: 5px 8px;
       font-size: 12px;
       cursor: pointer;
     }
@@ -100,7 +100,7 @@
     }
 
     input[type="range"] {
-      width: 85px;
+      width: 80px;
       accent-color: #3b82f6;
       cursor: pointer;
     }
@@ -182,13 +182,13 @@
     </div>
 
     <div class="control-group">
-      <label for="angle-mode">角度:</label>
-      <select id="angle-mode">
-        <option value="station" selected>コマ角度補間 (R1→R2)</option>
-        <option value="tangent">進行方向追従 (接線)</option>
+      <label for="follow-mode">反映:</label>
+      <select id="follow-mode">
+        <option value="direct" selected>経路補間そのまま</option>
+        <option value="smooth">ゆっくり追従</option>
       </select>
       <label for="smooth-range">滑らかさ:</label>
-      <input type="range" id="smooth-range" min="2" max="30" step="1" value="18" />
+      <input type="range" id="smooth-range" min="2" max="30" step="1" value="12" />
     </div>
 
     <div class="control-group">
@@ -199,7 +199,7 @@
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム / R1〜R48・L1〜L48 を順次追従</div>
+  <div class="hint">左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム / R1〜R48・L1〜L48 追従</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -216,7 +216,7 @@
     const togglePlayBtn = document.getElementById('toggle-play');
     const speedRange = document.getElementById('speed-range');
     const speedValueEl = document.getElementById('speed-value');
-    const angleModeSelect = document.getElementById('angle-mode');
+    const followModeSelect = document.getElementById('follow-mode');
     const smoothRange = document.getElementById('smooth-range');
     const trackStatusEl = document.getElementById('track-status');
 
@@ -260,13 +260,12 @@
 
     let isPlaying = true;
     let moveSpeed = parseFloat(speedRange.value);
-    let angleMode = angleModeSelect.value;
+    let followMode = followModeSelect.value;
     let smoothness = parseFloat(smoothRange.value);
     let trackPhase = 0;
 
     let trackChains = [];
 
-    // 作業用オブジェクト（GC負荷軽減）
     const tmpWorldPosA = new THREE.Vector3();
     const tmpWorldPosB = new THREE.Vector3();
     const tmpTargetWorldPos = new THREE.Vector3();
@@ -280,10 +279,6 @@
     const tmpTargetLocalQuat = new THREE.Quaternion();
     const tmpCurrentLocalQuat = new THREE.Quaternion();
 
-    const tmpDir = new THREE.Vector3();
-    const tmpAlignQuat = new THREE.Quaternion();
-    const forwardAxis = new THREE.Vector3(0, 0, 1);
-
     togglePlayBtn.addEventListener('click', () => {
       isPlaying = !isPlaying;
       togglePlayBtn.textContent = isPlaying ? '一時停止' : '再生';
@@ -294,8 +289,8 @@
       speedValueEl.textContent = moveSpeed.toFixed(2);
     });
 
-    angleModeSelect.addEventListener('change', () => {
-      angleMode = angleModeSelect.value;
+    followModeSelect.addEventListener('change', () => {
+      followMode = followModeSelect.value;
     });
 
     smoothRange.addEventListener('input', () => {
@@ -354,6 +349,8 @@
       root.updateMatrixWorld(true);
       const nodes = [];
       const stations = [];
+      let meshCount = 0;
+      let groupCount = 0;
 
       for (let i = 1; i <= count; i++) {
         const targetName = `${prefix}${i}`;
@@ -369,6 +366,9 @@
           return null;
         }
 
+        if (found.isMesh) meshCount++;
+        else groupCount++;
+
         const worldPos = new THREE.Vector3();
         const worldQuat = new THREE.Quaternion();
         found.getWorldPosition(worldPos);
@@ -377,12 +377,11 @@
         nodes.push(found);
         stations.push({
           worldPos,
-          worldQuat,
-          localScale: found.scale.clone()
+          worldQuat
         });
       }
 
-      return { prefix, nodes, stations };
+      return { prefix, nodes, stations, meshCount, groupCount };
     }
 
     function setupTracks(root) {
@@ -396,11 +395,15 @@
       if (leftChain) trackChains.push(leftChain);
 
       const detectedLabels = [];
-      if (rightChain) detectedLabels.push(`R1〜R${TRACK_COUNT}`);
-      if (leftChain) detectedLabels.push(`L1〜L${TRACK_COUNT}`);
+      if (rightChain) {
+        detectedLabels.push(`R1〜R${TRACK_COUNT}(Mesh:${rightChain.meshCount}/Node:${rightChain.groupCount})`);
+      }
+      if (leftChain) {
+        detectedLabels.push(`L1〜L${TRACK_COUNT}(Mesh:${leftChain.meshCount}/Node:${leftChain.groupCount})`);
+      }
 
       if (detectedLabels.length > 0) {
-        trackStatusEl.textContent = `履帯: ${detectedLabels.join(' / ')} 検出`;
+        trackStatusEl.textContent = `履帯: ${detectedLabels.join(' / ')}`;
       } else {
         trackStatusEl.textContent = '履帯: R1..R48 / L1..L48 未検出';
       }
@@ -413,7 +416,6 @@
         trackPhase = (trackPhase + delta * moveSpeed) % TRACK_COUNT;
       }
 
-      // 滑らかさスライダー (2〜30) を補間係数に変換（大きいほど目標角度・座標へ素早く追従）
       const alphaSmooth = 1 - Math.exp(-delta * smoothness);
 
       for (const chain of trackChains) {
@@ -430,29 +432,16 @@
           const stA = stations[idxA];
           const stB = stations[idxB];
 
-          // 1. ワールド座標上の補間位置を計算
+          // ワールド座標・ワールド回転の補間（idxA -> idxB）
           tmpWorldPosA.copy(stA.worldPos);
           tmpWorldPosB.copy(stB.worldPos);
           tmpTargetWorldPos.lerpVectors(tmpWorldPosA, tmpWorldPosB, t);
 
-          // 2. ワールド座標上の目標角度を計算
-          if (angleMode === 'tangent') {
-            tmpDir.subVectors(tmpWorldPosB, tmpWorldPosA);
-            if (tmpDir.lengthSq() > 1e-8) {
-              tmpDir.normalize();
-              tmpAlignQuat.setFromUnitVectors(forwardAxis, tmpDir);
-              tmpTargetWorldQuat.copy(tmpAlignQuat);
-            } else {
-              tmpTargetWorldQuat.copy(stA.worldQuat);
-            }
-          } else {
-            // 次のコマ（例: R1→R2 なら R2 の角度）へ最短経路で SLERP 補間
-            tmpWorldQuatA.copy(stA.worldQuat);
-            tmpWorldQuatB.copy(stB.worldQuat);
-            tmpTargetWorldQuat.slerpQuaternions(tmpWorldQuatA, tmpWorldQuatB, t).normalize();
-          }
+          tmpWorldQuatA.copy(stA.worldQuat);
+          tmpWorldQuatB.copy(stB.worldQuat);
+          tmpTargetWorldQuat.slerpQuaternions(tmpWorldQuatA, tmpWorldQuatB, t).normalize();
 
-          // 3. 親ノードのワールド回転を考慮してローカル座標・ローカル角度へ変換
+          // 親のワールド変換からローカル座標・ローカル回転へ変換
           if (node.parent) {
             node.parent.updateWorldMatrix(true, false);
             tmpTargetLocalPos.copy(tmpTargetWorldPos);
@@ -466,18 +455,21 @@
             tmpTargetLocalQuat.copy(tmpTargetWorldQuat);
           }
 
-          // 4. 座標と角度を滑らかに適用
-          node.position.lerp(tmpTargetLocalPos, alphaSmooth);
-
           tmpCurrentLocalQuat.copy(node.quaternion).normalize();
-          // クォータニオンの二重被覆（q と -q は同一回転）を吸収して遠回り回転を防止
           if (tmpCurrentLocalQuat.dot(tmpTargetLocalQuat) < 0) {
             tmpTargetLocalQuat.x *= -1;
             tmpTargetLocalQuat.y *= -1;
             tmpTargetLocalQuat.z *= -1;
             tmpTargetLocalQuat.w *= -1;
           }
-          node.quaternion.slerpQuaternions(tmpCurrentLocalQuat, tmpTargetLocalQuat, alphaSmooth).normalize();
+
+          if (followMode === 'direct') {
+            node.position.copy(tmpTargetLocalPos);
+            node.quaternion.copy(tmpTargetLocalQuat);
+          } else {
+            node.position.lerp(tmpTargetLocalPos, alphaSmooth);
+            node.quaternion.slerpQuaternions(tmpCurrentLocalQuat, tmpTargetLocalQuat, alphaSmooth).normalize();
+          }
         }
       }
     }
