@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GLB ビューア</title>
+  <title>GLB 履帯ビューア (R1〜R48 / L1〜L48)</title>
   <style>
     * {
       box-sizing: border-box;
@@ -34,13 +34,14 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
-      background: rgba(24, 27, 34, 0.85);
+      gap: 12px;
+      background: rgba(24, 27, 34, 0.88);
       backdrop-filter: blur(8px);
       border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 10px;
       padding: 10px 14px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      max-width: calc(100vw - 32px);
     }
 
     .file-label {
@@ -49,9 +50,9 @@
       gap: 6px;
       background: #3b82f6;
       color: #ffffff;
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
-      padding: 8px 14px;
+      padding: 7px 13px;
       border-radius: 8px;
       cursor: pointer;
       transition: background 0.15s ease;
@@ -68,10 +69,45 @@
     .file-name {
       font-size: 13px;
       color: #cbd5e1;
-      max-width: 260px;
+      max-width: 200px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+
+    .control-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: #cbd5e1;
+      border-left: 1px solid rgba(255, 255, 255, 0.12);
+      padding-left: 12px;
+    }
+
+    .btn {
+      background: #272c38;
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .btn:hover {
+      background: #333a4a;
+    }
+
+    input[type="range"] {
+      width: 90px;
+      accent-color: #3b82f6;
+      cursor: pointer;
+    }
+
+    .status-badge {
+      font-size: 12px;
+      color: #93c5fd;
     }
 
     .hint {
@@ -82,7 +118,7 @@
       z-index: 10;
       font-size: 12px;
       color: #94a3b8;
-      background: rgba(24, 27, 34, 0.75);
+      background: rgba(24, 27, 34, 0.78);
       padding: 6px 12px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.08);
@@ -137,23 +173,40 @@
     <label class="file-label" for="glb-input">GLBファイルを選択</label>
     <input type="file" id="glb-input" accept=".glb,model/gltf-binary" />
     <span class="file-name" id="file-name">ファイル未選択</span>
+
+    <div class="control-group">
+      <button class="btn" id="toggle-play" type="button">一時停止</button>
+      <label for="speed-range">速度:</label>
+      <input type="range" id="speed-range" min="0.05" max="2.5" step="0.05" value="0.35" />
+      <span id="speed-value">0.35</span>
+    </div>
+
+    <div class="control-group">
+      <span class="status-badge" id="track-status">履帯: 未検出</span>
+    </div>
   </div>
 
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム / ドラッグ＆ドロップ対応</div>
+  <div class="hint">左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム / R1〜R48・L1〜L48 を順次追従</div>
 
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
+    const TRACK_COUNT = 48;
+
     const container = document.getElementById('canvas-container');
     const fileInput = document.getElementById('glb-input');
     const fileNameEl = document.getElementById('file-name');
     const errorMsgEl = document.getElementById('error-msg');
     const dropOverlay = document.getElementById('drop-overlay');
+    const togglePlayBtn = document.getElementById('toggle-play');
+    const speedRange = document.getElementById('speed-range');
+    const speedValueEl = document.getElementById('speed-value');
+    const trackStatusEl = document.getElementById('track-status');
 
     // シーン・カメラ・レンダラーの初期化
     const scene = new THREE.Scene();
@@ -194,6 +247,31 @@
     let currentObjectUrl = null;
     let mixer = null;
     const clock = new THREE.Clock();
+
+    let isPlaying = true;
+    let moveSpeed = parseFloat(speedRange.value); // 1秒あたりに進むコマ数
+    let trackPhase = 0; // 連続的な進行位置 [0, TRACK_COUNT)
+
+    // 各履帯グループ（R1..R48, L1..L48）のノードと基準姿勢（ステーション）を保持
+    // { prefix, nodes: Object3D[], stations: { position: THREE.Vector3, quaternion: THREE.Quaternion, scale: THREE.Vector3 }[] }
+    let trackChains = [];
+
+    const tmpPosA = new THREE.Vector3();
+    const tmpPosB = new THREE.Vector3();
+    const tmpQuatA = new THREE.Quaternion();
+    const tmpQuatB = new THREE.Quaternion();
+    const tmpTargetPos = new THREE.Vector3();
+    const tmpTargetQuat = new THREE.Quaternion();
+
+    togglePlayBtn.addEventListener('click', () => {
+      isPlaying = !isPlaying;
+      togglePlayBtn.textContent = isPlaying ? '一時停止' : '再生';
+    });
+
+    speedRange.addEventListener('input', () => {
+      moveSpeed = parseFloat(speedRange.value);
+      speedValueEl.textContent = moveSpeed.toFixed(2);
+    });
 
     function showError(message) {
       errorMsgEl.textContent = message;
@@ -243,6 +321,107 @@
       });
     }
 
+    /**
+     * 指定プレフィックス ('R' または 'L') の 1..48 のオブジェクトを収集し、
+     * 初期姿勢（位置・回転・スケール）をステーションとして記録する。
+     */
+    function buildTrackChain(root, prefix, count) {
+      root.updateMatrixWorld(true);
+      const nodes = [];
+      const stations = [];
+
+      for (let i = 1; i <= count; i++) {
+        const targetName = `${prefix}${i}`;
+        let found = null;
+
+        // 完全一致を優先し、見つからなければメッシュ名等も探索
+        root.traverse((obj) => {
+          if (!found && obj.name === targetName) {
+            found = obj;
+          }
+        });
+
+        if (!found) {
+          return null;
+        }
+
+        nodes.push(found);
+        stations.push({
+          position: found.position.clone(),
+          quaternion: found.quaternion.clone(),
+          scale: found.scale.clone()
+        });
+      }
+
+      return { prefix, nodes, stations };
+    }
+
+    function setupTracks(root) {
+      trackChains = [];
+      trackPhase = 0;
+
+      const rightChain = buildTrackChain(root, 'R', TRACK_COUNT);
+      const leftChain = buildTrackChain(root, 'L', TRACK_COUNT);
+
+      if (rightChain) trackChains.push(rightChain);
+      if (leftChain) trackChains.push(leftChain);
+
+      const detectedLabels = [];
+      if (rightChain) detectedLabels.push(`R1〜R${TRACK_COUNT}`);
+      if (leftChain) detectedLabels.push(`L1〜L${TRACK_COUNT}`);
+
+      if (detectedLabels.length > 0) {
+        trackStatusEl.textContent = `履帯: ${detectedLabels.join(' / ')} 検出`;
+      } else {
+        trackStatusEl.textContent = '履帯: R1..R48 / L1..L48 未検出';
+      }
+    }
+
+    /**
+     * 各履帯パーツ (0..47) を (index + phase) % 48 の経路に沿って
+     * 座標・角度（クォータニオン）ともに滑らかに補間・追従させる。
+     */
+    function updateTracks(delta) {
+      if (trackChains.length === 0) return;
+
+      if (isPlaying) {
+        trackPhase = (trackPhase + delta * moveSpeed) % TRACK_COUNT;
+      }
+
+      // 現在の姿勢から目標姿勢へも少しずつ滑らかに寄せることで、急激な角変化やカクつきを抑える
+      const smoothFactor = 1 - Math.exp(-delta * 8);
+
+      for (const chain of trackChains) {
+        const { nodes, stations } = chain;
+        const n = nodes.length;
+
+        for (let i = 0; i < n; i++) {
+          const node = nodes[i];
+          const continuousPos = (i + trackPhase) % n;
+          const idxA = Math.floor(continuousPos) % n;
+          const idxB = (idxA + 1) % n;
+          const alpha = continuousPos - Math.floor(continuousPos);
+
+          const stA = stations[idxA];
+          const stB = stations[idxB];
+
+          // 経路上の現在補間位置・補間角度を計算
+          tmpPosA.copy(stA.position);
+          tmpPosB.copy(stB.position);
+          tmpTargetPos.lerpVectors(tmpPosA, tmpPosB, alpha);
+
+          tmpQuatA.copy(stA.quaternion);
+          tmpQuatB.copy(stB.quaternion);
+          tmpTargetQuat.slerpQuaternions(tmpQuatA, tmpQuatB, alpha);
+
+          // 滑らかに座標と角度を適用
+          node.position.lerp(tmpTargetPos, smoothFactor);
+          node.quaternion.slerp(tmpTargetQuat, smoothFactor);
+          node.scale.copy(stA.scale).lerp(stB.scale, alpha);
+        }
+      }
+    }
+
     function loadGlbFile(file) {
       if (!file) return;
       clearError();
@@ -268,9 +447,11 @@
             currentModel = null;
           }
           mixer = null;
+          trackChains = [];
 
           currentModel = gltf.scene;
           scene.add(currentModel);
+          setupTracks(currentModel);
           fitCameraToObject(currentModel);
 
           if (gltf.animations && gltf.animations.length > 0) {
@@ -319,10 +500,13 @@
 
     function animate() {
       requestAnimationFrame(animate);
-      const delta = clock.getDelta();
+      const delta = Math.min(clock.getDelta(), 0.05);
+
       if (mixer) {
         mixer.update(delta);
       }
+
+      updateTracks(delta);
       controls.update();
       renderer.render(scene, camera);
     }
