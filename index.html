@@ -95,29 +95,19 @@
     }
 
     input[type="range"] {
-      width: 80px;
+      width: 85px;
       accent-color: #3b82f6;
       cursor: pointer;
     }
 
-    .debug-box {
-      position: fixed;
-      top: 76px;
-      left: 16px;
-      z-index: 12;
-      background: rgba(15, 23, 42, 0.9);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 8px;
-      padding: 8px 12px;
+    .status-badge {
       font-size: 12px;
-      line-height: 1.5;
-      color: #e2e8f0;
-      max-width: calc(100vw - 32px);
+      color: #93c5fd;
     }
 
     .error-msg {
       position: fixed;
-      top: 160px;
+      top: 76px;
       left: 16px;
       z-index: 15;
       background: rgba(185, 28, 28, 0.92);
@@ -146,23 +136,17 @@
 
     <div class="control-group">
       <button class="btn" id="toggle-play" type="button">一時停止</button>
+      <button class="btn" id="reset-pose" type="button">初期姿勢に戻す</button>
       <label for="speed-range">速度:</label>
-      <input type="range" id="speed-range" min="0.05" max="2.5" step="0.05" value="0.30" />
+      <input type="range" id="speed-range" min="0.05" max="3.0" step="0.05" value="0.30" />
       <span id="speed-value">0.30</span>
     </div>
 
     <div class="control-group">
-      <label for="space-mode">座標系:</label>
-      <select id="space-mode">
-        <option value="local" selected>ローカル (position / quaternion)</option>
-        <option value="world">ワールド変換</option>
-      </select>
+      <span class="status-badge" id="track-status">履帯: 未検出</span>
     </div>
   </div>
 
-  <div class="debug-box" id="debug-box">
-    状態: GLB未読み込み
-  </div>
   <div class="error-msg" id="error-msg"></div>
   <div id="canvas-container"></div>
 
@@ -177,11 +161,11 @@
     const fileInput = document.getElementById('glb-input');
     const fileNameEl = document.getElementById('file-name');
     const errorMsgEl = document.getElementById('error-msg');
-    const debugBoxEl = document.getElementById('debug-box');
     const togglePlayBtn = document.getElementById('toggle-play');
+    const resetPoseBtn = document.getElementById('reset-pose');
     const speedRange = document.getElementById('speed-range');
     const speedValueEl = document.getElementById('speed-value');
-    const spaceModeSelect = document.getElementById('space-mode');
+    const trackStatusEl = document.getElementById('track-status');
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x14161a);
@@ -218,22 +202,11 @@
 
     let isPlaying = true;
     let moveSpeed = parseFloat(speedRange.value);
-    let spaceMode = spaceModeSelect.value;
     let trackPhase = 0;
     let trackChains = [];
 
-    const tmpPosA = new THREE.Vector3();
-    const tmpPosB = new THREE.Vector3();
-    const tmpTargetPos = new THREE.Vector3();
-
     const tmpQuatA = new THREE.Quaternion();
     const tmpQuatB = new THREE.Quaternion();
-    const tmpTargetQuat = new THREE.Quaternion();
-    const tmpParentQuat = new THREE.Quaternion();
-    const tmpParentQuatInv = new THREE.Quaternion();
-
-    const tmpEuler = new THREE.Euler();
-    const radToDeg = 180 / Math.PI;
 
     togglePlayBtn.addEventListener('click', () => {
       isPlaying = !isPlaying;
@@ -245,8 +218,15 @@
       speedValueEl.textContent = moveSpeed.toFixed(2);
     });
 
-    spaceModeSelect.addEventListener('change', () => {
-      spaceMode = spaceModeSelect.value;
+    resetPoseBtn.addEventListener('click', () => {
+      trackPhase = 0;
+      for (const chain of trackChains) {
+        for (let i = 0; i < chain.nodes.length; i++) {
+          chain.nodes[i].position.copy(chain.stations[i].position);
+          chain.nodes[i].quaternion.copy(chain.stations[i].quaternion);
+          chain.nodes[i].scale.copy(chain.stations[i].scale);
+        }
+      }
     });
 
     function showError(msg) {
@@ -290,7 +270,6 @@
     }
 
     function buildTrackChain(root, prefix, count) {
-      root.updateMatrixWorld(true);
       const nodes = [];
       const stations = [];
 
@@ -298,22 +277,17 @@
         const name = `${prefix}${i}`;
         let found = null;
         root.traverse((obj) => {
-          if (!found && obj.name === name) found = obj;
+          if (!found && obj.name === name) {
+            found = obj;
+          }
         });
         if (!found) return null;
 
-        const worldPos = new THREE.Vector3();
-        const worldQuat = new THREE.Quaternion();
-        found.getWorldPosition(worldPos);
-        found.getWorldQuaternion(worldQuat);
-
         nodes.push(found);
         stations.push({
-          name,
-          localPos: found.position.clone(),
-          localQuat: found.quaternion.clone(),
-          worldPos,
-          worldQuat
+          position: found.position.clone(),
+          quaternion: found.quaternion.clone(),
+          scale: found.scale.clone()
         });
       }
 
@@ -329,30 +303,13 @@
       if (rChain) trackChains.push(rChain);
       if (lChain) trackChains.push(lChain);
 
-      const summary = [];
-      if (rChain) {
-        const e1 = new THREE.Euler().setFromQuaternion(rChain.stations[0].localQuat);
-        const e2 = new THREE.Euler().setFromQuaternion(rChain.stations[1].localQuat);
-        summary.push(
-          `R1(type=${rChain.nodes[0].type}): rot(${(e1.x * radToDeg).toFixed(1)}, ${(e1.y * radToDeg).toFixed(1)}, ${(e1.z * radToDeg).toFixed(1)})` +
-          ` -> R2: rot(${(e2.x * radToDeg).toFixed(1)}, ${(e2.y * radToDeg).toFixed(1)}, ${(e2.z * radToDeg).toFixed(1)})`
-        );
-      } else {
-        summary.push('R1〜R48: 未検出');
-      }
+      const labels = [];
+      if (rChain) labels.push(`R1〜R${rChain.nodes.length}`);
+      if (lChain) labels.push(`L1〜L${lChain.nodes.length}`);
 
-      if (lChain) {
-        const e1 = new THREE.Euler().setFromQuaternion(lChain.stations[0].localQuat);
-        const e2 = new THREE.Euler().setFromQuaternion(lChain.stations[1].localQuat);
-        summary.push(
-          `L1(type=${lChain.nodes[0].type}): rot(${(e1.x * radToDeg).toFixed(1)}, ${(e1.y * radToDeg).toFixed(1)}, ${(e1.z * radToDeg).toFixed(1)})` +
-          ` -> L2: rot(${(e2.x * radToDeg).toFixed(1)}, ${(e2.y * radToDeg).toFixed(1)}, ${(e2.z * radToDeg).toFixed(1)})`
-        );
-      } else {
-        summary.push('L1〜L48: 未検出');
-      }
-
-      debugBoxEl.innerHTML = summary.join('<br>');
+      trackStatusEl.textContent = labels.length > 0
+        ? `履帯: ${labels.join(' / ')} 検出`
+        : '履帯: R1..R48 / L1..L48 未検出';
     }
 
     function updateTracks(delta) {
@@ -376,29 +333,20 @@
           const stA = stations[idxA];
           const stB = stations[idxB];
 
-          if (spaceMode === 'world') {
-            tmpPosA.copy(stA.worldPos);
-            tmpPosB.copy(stB.worldPos);
-            tmpTargetPos.lerpVectors(tmpPosA, tmpPosB, t);
+          // 座標を stA -> stB へ補間
+          node.position.lerpVectors(stA.position, stB.position, t);
 
-            tmpQuatA.copy(stA.worldQuat);
-            tmpQuatB.copy(stB.worldQuat);
-            tmpTargetQuat.slerpQuaternions(tmpQuatA, tmpQuatB, t).normalize();
-
-            if (node.parent) {
-              node.parent.updateWorldMatrix(true, false);
-              node.parent.worldToLocal(tmpTargetPos);
-              node.parent.getWorldQuaternion(tmpParentQuat);
-              tmpParentQuatInv.copy(tmpParentQuat).invert();
-              tmpTargetQuat.premultiply(tmpParentQuatInv).normalize();
-            }
-
-            node.position.copy(tmpTargetPos);
-            node.quaternion.copy(tmpTargetQuat);
-          } else {
-            node.position.lerpVectors(stA.localPos, stB.localPos, t);
-            node.quaternion.slerpQuaternions(stA.localQuat, stB.localQuat, t).normalize();
+          // 回転（quaternion）を stA -> stB へ最短経路で SLERP 補間
+          tmpQuatA.copy(stA.quaternion).normalize();
+          tmpQuatB.copy(stB.quaternion).normalize();
+          if (tmpQuatA.dot(tmpQuatB) < 0) {
+            tmpQuatB.x *= -1;
+            tmpQuatB.y *= -1;
+            tmpQuatB.z *= -1;
+            tmpQuatB.w *= -1;
           }
+          node.quaternion.slerpQuaternions(tmpQuatA, tmpQuatB, t).normalize();
+          node.scale.copy(stA.scale).lerp(stB.scale, t);
         }
       }
     }
