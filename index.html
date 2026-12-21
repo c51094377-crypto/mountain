@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GLB 履帯ビューア (R1〜R48 / L1〜L48)</title>
+  <title>GLB 履帯ビューア (R1〜R48 / L1〜L48 全メッシュ追従)</title>
   <style>
     * {
       box-sizing: border-box;
@@ -109,24 +109,9 @@
       color: #93c5fd;
     }
 
-    .info-panel {
-      position: fixed;
-      top: 76px;
-      left: 16px;
-      z-index: 12;
-      background: rgba(15, 23, 42, 0.9);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 8px;
-      padding: 8px 12px;
-      font-size: 12px;
-      line-height: 1.5;
-      color: #e2e8f0;
-      font-variant-numeric: tabular-nums;
-    }
-
     .error-msg {
       position: fixed;
-      top: 150px;
+      top: 76px;
       left: 16px;
       z-index: 15;
       background: rgba(185, 28, 28, 0.92);
@@ -159,6 +144,9 @@
       <label for="speed-range">速度:</label>
       <input type="range" id="speed-range" min="0.05" max="3.0" step="0.05" value="0.25" />
       <span id="speed-value">0.25</span>
+      <label for="rot-smooth-range">角度追従:</label>
+      <input type="range" id="rot-smooth-range" min="0.02" max="1.0" step="0.02" value="0.25" />
+      <span id="rot-smooth-value">0.25</span>
     </div>
 
     <div class="control-group">
@@ -166,7 +154,6 @@
     </div>
   </div>
 
-  <div class="info-panel" id="info-panel">GLBファイルを読み込んでください</div>
   <div class="error-msg" id="error-msg"></div>
   <div id="canvas-container"></div>
 
@@ -176,17 +163,17 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
     const TRACK_COUNT = 48;
-    const RAD2DEG = 180 / Math.PI;
 
     const container = document.getElementById('canvas-container');
     const fileInput = document.getElementById('glb-input');
     const fileNameEl = document.getElementById('file-name');
     const errorMsgEl = document.getElementById('error-msg');
-    const infoPanelEl = document.getElementById('info-panel');
     const togglePlayBtn = document.getElementById('toggle-play');
     const resetPoseBtn = document.getElementById('reset-pose');
     const speedRange = document.getElementById('speed-range');
     const speedValueEl = document.getElementById('speed-value');
+    const rotSmoothRange = document.getElementById('rot-smooth-range');
+    const rotSmoothValueEl = document.getElementById('rot-smooth-value');
     const trackStatusEl = document.getElementById('track-status');
 
     const scene = new THREE.Scene();
@@ -224,17 +211,12 @@
 
     let isPlaying = true;
     let moveSpeed = parseFloat(speedRange.value);
+    let rotSmooth = parseFloat(rotSmoothRange.value);
     let trackPhase = 0;
     let trackChains = [];
 
-    const tmpQuatA = new THREE.Quaternion();
-    const tmpQuatB = new THREE.Quaternion();
-    const tmpEuler = new THREE.Euler();
-
-    function formatEulerDeg(quat) {
-      tmpEuler.setFromQuaternion(quat);
-      return `X:${(tmpEuler.x * RAD2DEG).toFixed(1)}°, Y:${(tmpEuler.y * RAD2DEG).toFixed(1)}°, Z:${(tmpEuler.z * RAD2DEG).toFixed(1)}°`;
-    }
+    const tmpQuatTarget = new THREE.Quaternion();
+    const tmpQuatBeforeNext = new THREE.Quaternion();
 
     togglePlayBtn.addEventListener('click', () => {
       isPlaying = !isPlaying;
@@ -246,6 +228,11 @@
       speedValueEl.textContent = moveSpeed.toFixed(2);
     });
 
+    rotSmoothRange.addEventListener('input', () => {
+      rotSmooth = parseFloat(rotSmoothRange.value);
+      rotSmoothValueEl.textContent = rotSmooth.toFixed(2);
+    });
+
     resetPoseBtn.addEventListener('click', () => {
       trackPhase = 0;
       for (const chain of trackChains) {
@@ -255,7 +242,6 @@
           chain.meshes[i].scale.copy(chain.stations[i].scale);
         }
       }
-      updateInfoPanel();
     });
 
     function showError(msg) {
@@ -299,8 +285,7 @@
     }
 
     /**
-     * 各履帯メッシュ (prefix1..prefix48) を収集し、
-     * 読み込み時点の実際の position / quaternion / scale をそのままステーションとして記録する。
+     * prefix1 〜 prefix48 の全メッシュを収集し、初期姿勢を保存する。
      */
     function buildTrackChain(root, prefix, count) {
       const meshes = [];
@@ -308,31 +293,22 @@
 
       for (let i = 1; i <= count; i++) {
         const targetName = `${prefix}${i}`;
-        let foundMesh = null;
+        let found = null;
 
         root.traverse((obj) => {
-          if (!foundMesh && obj.isMesh && obj.name === targetName) {
-            foundMesh = obj;
+          if (!found && obj.name === targetName) {
+            found = obj;
           }
         });
 
-        // メッシュ名で完全一致が見つからない場合は同名オブジェクトも確認
-        if (!foundMesh) {
-          root.traverse((obj) => {
-            if (!foundMesh && obj.name === targetName) {
-              foundMesh = obj;
-            }
-          });
-        }
+        if (!found) return null;
 
-        if (!foundMesh) return null;
-
-        meshes.push(foundMesh);
+        meshes.push(found);
         stations.push({
           name: targetName,
-          position: foundMesh.position.clone(),
-          quaternion: foundMesh.quaternion.clone(),
-          scale: foundMesh.scale.clone()
+          position: found.position.clone(),
+          quaternion: found.quaternion.clone(),
+          scale: found.scale.clone()
         });
       }
 
@@ -353,36 +329,23 @@
       if (lChain) detected.push(`L1〜L${lChain.meshes.length}`);
 
       trackStatusEl.textContent = detected.length > 0
-        ? `履帯: ${detected.join(' / ')} 検出`
+        ? `履帯: ${detected.join(' / ')} (${TRACK_COUNT}個ずつ全適用)`
         : '履帯: R1..R48 / L1..L48 未検出';
-
-      updateInfoPanel();
     }
 
-    function updateInfoPanel() {
-      if (trackChains.length === 0) {
-        infoPanelEl.textContent = 'R1〜R48 / L1〜L48 が見つかりませんでした。';
-        return;
-      }
-
-      const lines = [];
-      for (const chain of trackChains) {
-        const m0 = chain.meshes[0];
-        const s0 = chain.stations[0];
-        const s1 = chain.stations[1];
-        lines.push(
-          `${chain.prefix}1現在: [${formatEulerDeg(m0.quaternion)}] | 初期${chain.prefix}1: [${formatEulerDeg(s0.quaternion)}] → 初期${chain.prefix}2: [${formatEulerDeg(s1.quaternion)}]`
-        );
-      }
-      infoPanelEl.innerHTML = lines.join('<br>');
-    }
-
+    /**
+     * 全メッシュ (0..47) を 1 -> 2 -> ... -> 48 -> 1 と移動させ、
+     * 次に移動するメッシュ (nextIdx) の一個前のメッシュ (beforeNextIdx) の角度を
+     * 全メッシュに滑らかに適用する。
+     */
     function updateTracks(delta) {
       if (trackChains.length === 0) return;
 
       if (isPlaying) {
         trackPhase = (trackPhase + delta * moveSpeed) % TRACK_COUNT;
       }
+
+      const smoothAlpha = 1 - Math.exp(-delta * (rotSmooth * 20));
 
       for (const chain of trackChains) {
         const { meshes, stations } = chain;
@@ -391,33 +354,35 @@
         for (let i = 0; i < n; i++) {
           const mesh = meshes[i];
           const pos = (i + trackPhase) % n;
-          const idxA = Math.floor(pos) % n;
-          const idxB = (idxA + 1) % n;
+          const currIdx = Math.floor(pos) % n;
+          const nextIdx = (currIdx + 1) % n;
           const t = pos - Math.floor(pos);
 
-          const stA = stations[idxA];
-          const stB = stations[idxB];
+          // 「次に移動するメッシュ (nextIdx) の一個前のメッシュ」のインデックス
+          const beforeNextIdx = (nextIdx - 1 + n) % n;
 
-          // 座標を stA -> stB へ補間
-          mesh.position.lerpVectors(stA.position, stB.position, t);
+          const stCurr = stations[currIdx];
+          const stNext = stations[nextIdx];
+          const stBeforeNext = stations[beforeNextIdx];
 
-          // 各メッシュの実際の初期回転（stA.quaternion -> stB.quaternion）を最短経路で SLERP 補間
-          tmpQuatA.copy(stA.quaternion).normalize();
-          tmpQuatB.copy(stB.quaternion).normalize();
-          if (tmpQuatA.dot(tmpQuatB) < 0) {
-            tmpQuatB.x *= -1;
-            tmpQuatB.y *= -1;
-            tmpQuatB.z *= -1;
-            tmpQuatB.w *= -1;
+          // 座標は currIdx -> nextIdx へ補間
+          mesh.position.lerpVectors(stCurr.position, stNext.position, t);
+
+          // 角度は「次に移動するメッシュの一個前のメッシュ (stBeforeNext)」の角度を基準に滑らかに適用
+          tmpQuatBeforeNext.copy(stBeforeNext.quaternion).normalize();
+          tmpQuatTarget.copy(mesh.quaternion).normalize();
+          if (tmpQuatTarget.dot(tmpQuatBeforeNext) < 0) {
+            tmpQuatBeforeNext.x *= -1;
+            tmpQuatBeforeNext.y *= -1;
+            tmpQuatBeforeNext.z *= -1;
+            tmpQuatBeforeNext.w *= -1;
           }
-          mesh.quaternion.slerpQuaternions(tmpQuatA, tmpQuatB, t).normalize();
+          tmpQuatTarget.slerp(tmpQuatBeforeNext, smoothAlpha).normalize();
+          mesh.quaternion.copy(tmpQuatTarget);
 
-          // スケールも補間
-          mesh.scale.copy(stA.scale).lerp(stB.scale, t);
+          mesh.scale.copy(stCurr.scale).lerp(stNext.scale, t);
         }
       }
-
-      updateInfoPanel();
     }
 
     function loadGlbFile(file) {
