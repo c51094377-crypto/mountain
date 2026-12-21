@@ -3,160 +3,143 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GLB ビューア（履帯アニメーション対応）</title>
+  <title>Three.js GLB Viewer - R1~R48 & L1~L48 Loop</title>
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    html, body {
-      width: 100%;
-      height: 100%;
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #18181b;
+      color: #f4f4f5;
       overflow: hidden;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", sans-serif;
-      background: #14161a;
-      color: #f1f5f9;
+      width: 100vw;
+      height: 100vh;
     }
-
     #canvas-container {
       width: 100%;
       height: 100%;
       position: relative;
     }
-
-    .toolbar {
-      position: fixed;
+    /* コントロールパネル */
+    #ui-panel {
+      position: absolute;
       top: 16px;
       left: 16px;
-      z-index: 10;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-      background: rgba(24, 27, 34, 0.88);
+      width: 280px;
+      background: rgba(24, 24, 27, 0.85);
       backdrop-filter: blur(8px);
       border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 10px;
-      padding: 10px 14px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      z-index: 10;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
     }
-
-    .file-label, .ctrl-btn {
+    h1 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .file-btn {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      justify-content: center;
+      width: 100%;
+      padding: 10px 14px;
       background: #3b82f6;
-      color: #ffffff;
+      color: #fff;
       font-size: 13px;
       font-weight: 600;
-      padding: 7px 12px;
       border-radius: 8px;
-      border: none;
       cursor: pointer;
-      transition: background 0.15s ease;
+      transition: background 0.2s;
+      text-align: center;
     }
+    .file-btn:hover { background: #2563eb; }
+    #file-input { display: none; }
 
-    .file-label:hover, .ctrl-btn:hover {
-      background: #2563eb;
-    }
-
-    .ctrl-btn.secondary {
-      background: #334155;
-    }
-
-    .ctrl-btn.secondary:hover {
-      background: #475569;
-    }
-
-    #glb-input {
-      display: none;
-    }
-
-    .file-name {
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding-top: 12px;
       font-size: 13px;
-      color: #cbd5e1;
-      max-width: 220px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    button.secondary {
+      background: rgba(255, 255, 255, 0.1);
+      color: #f4f4f5;
+      border: none;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button.secondary:hover { background: rgba(255, 255, 255, 0.2); }
+    select, input[type="range"] {
+      background: #27272a;
+      color: #f4f4f5;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 6px;
+      padding: 4px 6px;
+      font-size: 12px;
+    }
+    input[type="range"] { width: 120px; padding: 0; }
+    input[type="checkbox"] { accent-color: #3b82f6; cursor: pointer; }
+
+    #file-name {
+      font-size: 12px;
+      color: #a1a1aa;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-
-    .ctrl-group {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: #cbd5e1;
-      padding-left: 4px;
-      border-left: 1px solid rgba(255, 255, 255, 0.12);
+    .status-text {
+      font-size: 11px;
+      color: #60a5fa;
+      line-height: 1.4;
     }
 
-    .ctrl-group input[type="range"] {
-      width: 90px;
-      accent-color: #3b82f6;
-      cursor: pointer;
-    }
-
-    .status-badge {
-      font-size: 12px;
-      color: #93c5fd;
-      background: rgba(59, 130, 246, 0.15);
-      border: 1px solid rgba(59, 130, 246, 0.35);
-      padding: 4px 8px;
-      border-radius: 6px;
-    }
-
-    .hint {
-      position: fixed;
-      bottom: 16px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 10;
-      font-size: 12px;
-      color: #94a3b8;
-      background: rgba(24, 27, 34, 0.78);
-      padding: 6px 12px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      pointer-events: none;
-      white-space: nowrap;
-    }
-
-    .drop-overlay {
-      position: fixed;
+    /* ドラッグ＆ドロップオーバーレイ */
+    #drop-overlay {
+      position: absolute;
       inset: 0;
-      z-index: 20;
+      background: rgba(59, 130, 246, 0.2);
+      border: 3px dashed #3b82f6;
       display: none;
       align-items: center;
       justify-content: center;
-      background: rgba(59, 130, 246, 0.2);
-      border: 3px dashed #60a5fa;
       font-size: 20px;
-      font-weight: 700;
-      color: #eff6ff;
+      font-weight: 600;
+      z-index: 20;
       pointer-events: none;
     }
+    #drop-overlay.active { display: flex; }
 
-    .drop-overlay.active {
-      display: flex;
-    }
-
-    .error-msg {
-      position: fixed;
-      top: 76px;
-      left: 16px;
-      z-index: 15;
-      background: rgba(185, 28, 28, 0.92);
-      color: #fff;
-      font-size: 13px;
-      padding: 8px 12px;
-      border-radius: 8px;
-      display: none;
+    /* 初期案内 */
+    #empty-hint {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      color: #71717a;
+      pointer-events: none;
+      font-size: 14px;
+      line-height: 1.6;
     }
   </style>
 
+  <!-- Three.js Import Map -->
   <script type="importmap">
     {
       "imports": {
@@ -167,382 +150,506 @@
   </script>
 </head>
 <body>
-  <div class="toolbar">
-    <label class="file-label" for="glb-input">GLBファイルを選択</label>
-    <input type="file" id="glb-input" accept=".glb,model/gltf-binary" />
-    <span class="file-name" id="file-name">ファイル未選択</span>
+  <div id="canvas-container"></div>
 
-    <div class="ctrl-group">
-      <button type="button" class="ctrl-btn" id="toggle-tread-btn">履帯: 再生中</button>
-      <button type="button" class="ctrl-btn secondary" id="reverse-tread-btn">逆転</button>
-      <label for="speed-range">速度</label>
-      <input type="range" id="speed-range" min="0" max="30" step="0.5" value="8" />
-      <span id="speed-value">8.0 駒/秒</span>
-    </div>
-
-    <span class="status-badge" id="tread-status">R: 0 / L: 0</span>
+  <div id="empty-hint">
+    左上のボタンからファイルを選択するか、<br>
+    ここに .glb / .gltf ファイルをドロップしてください
   </div>
 
-  <div class="error-msg" id="error-msg"></div>
-  <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
-  <div id="canvas-container"></div>
-  <div class="hint">左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム / ドラッグ＆ドロップ対応</div>
+  <div id="drop-overlay">GLB / glTF ファイルをドロップして読み込み</div>
+
+  <div id="ui-panel">
+    <h1>GLB 3D Viewer</h1>
+    <label class="file-btn" for="file-input">GLBファイルを選択</label>
+    <input type="file" id="file-input" accept=".glb,.gltf" />
+    <div id="file-name">未選択</div>
+
+    <!-- R1〜R48 / L1〜L48 循環移動コントロール -->
+    <div class="control-group" id="path-group" style="display: none;">
+      <div class="row">
+        <span>R1〜R48 循環移動</span>
+        <input type="checkbox" id="r-move-toggle" checked />
+      </div>
+      <div class="row">
+        <span>L1〜L48 循環移動</span>
+        <input type="checkbox" id="l-move-toggle" checked />
+      </div>
+      <div class="row">
+        <span>XYZ角度も同期</span>
+        <input type="checkbox" id="path-rot-toggle" checked />
+      </div>
+      <div class="row">
+        <span>移動速度</span>
+        <input type="range" id="path-speed-slider" min="0.5" max="15" step="0.5" value="3.0" />
+      </div>
+      <div id="path-status" class="status-text">R: 0個 / L: 0個</div>
+    </div>
+
+    <div class="control-group">
+      <div class="row">
+        <span>ワイヤーフレーム</span>
+        <input type="checkbox" id="wireframe-toggle" />
+      </div>
+      <div class="row">
+        <span>自動回転</span>
+        <input type="checkbox" id="autorotate-toggle" />
+      </div>
+      <div class="row">
+        <span>グリッド表示</span>
+        <input type="checkbox" id="grid-toggle" checked />
+      </div>
+      <div class="row">
+        <span>照明の明るさ</span>
+        <input type="range" id="light-slider" min="0.2" max="4" step="0.1" value="1.5" />
+      </div>
+      <div class="row">
+        <span>背景色</span>
+        <select id="bg-select">
+          <option value="#18181b">ダーク</option>
+          <option value="#3f3f46">グレー</option>
+          <option value="#e4e4e7">ライト</option>
+          <option value="#ffffff">ホワイト</option>
+        </select>
+      </div>
+      <div class="row">
+        <span>カメラ</span>
+        <button class="secondary" id="reset-camera-btn">視点リセット</button>
+      </div>
+    </div>
+
+    <div class="control-group" id="anim-group" style="display: none;">
+      <div class="row">
+        <span>アニメーション</span>
+        <button class="secondary" id="anim-play-btn">一時停止</button>
+      </div>
+      <select id="anim-select"></select>
+    </div>
+  </div>
 
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
+    // 基本セットアップ
     const container = document.getElementById('canvas-container');
-    const fileInput = document.getElementById('glb-input');
-    const fileNameEl = document.getElementById('file-name');
-    const errorMsgEl = document.getElementById('error-msg');
-    const dropOverlay = document.getElementById('drop-overlay');
-    const toggleTreadBtn = document.getElementById('toggle-tread-btn');
-    const reverseTreadBtn = document.getElementById('reverse-tread-btn');
-    const speedRange = document.getElementById('speed-range');
-    const speedValue = document.getElementById('speed-value');
-    const treadStatus = document.getElementById('tread-status');
-
-    // シーン・カメラ・レンダラーの初期化
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x14161a);
+    scene.background = new THREE.Color('#18181b');
 
-    const camera = new THREE.PerspectiveCamera(
-      45,
-      container.clientWidth / container.clientHeight,
-      0.01,
-      1000
-    );
-    camera.position.set(2, 2, 3);
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 1000);
+    camera.position.set(2, 2, 4);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     container.appendChild(renderer.domElement);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
+    // 環境光
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
 
-    // 照明とグリッド
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
-    scene.add(hemiLight);
-
-    const dirLight = new THREE.DirectionalLight(0xffffff, 2.0);
-    dirLight.position.set(5, 8, 5);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    dirLight.position.set(5, 10, 7);
     scene.add(dirLight);
 
-    const gridHelper = new THREE.GridHelper(10, 10, 0x334155, 0x1e293b);
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 0.6);
+    scene.add(hemiLight);
+
+    // グリッド
+    const gridHelper = new THREE.GridHelper(10, 20, 0x52525b, 0x27272a);
     scene.add(gridHelper);
 
+    // カメラ操作
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+
+    // GLTF / Draco ローダー
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/');
     const loader = new GLTFLoader();
+    loader.setDRACOLoader(dracoLoader);
+
+    // 状態管理
     let currentModel = null;
-    let currentObjectUrl = null;
     let mixer = null;
+    let animations = [];
+    let activeAction = null;
+    let isPlaying = true;
+    let defaultCameraPos = new THREE.Vector3(2, 2, 4);
+    let defaultTarget = new THREE.Vector3(0, 0, 0);
     const clock = new THREE.Clock();
 
-    // 履帯制御用データ
-    // 各履帯グループ（R / L）ごとに：
-    // - objects: [R1, R2, ..., R48] の配列
-    // - slots: 各コマの初期（基準）トランスフォーム（位置・回転・スケール）を保持
-    // - phase: 現在の進行量（浮動小数点：0 〜 count の範囲でループ）
-    const treadGroups = {
-      R: { objects: [], slots: [], phase: 0 },
-      L: { objects: [], slots: [], phase: 0 },
-    };
-
-    let treadPlaying = true;
-    let treadDirection = 1; // 1: 正転 (R1->R2->...), -1: 逆転
-    let treadSpeed = parseFloat(speedRange.value); // 1秒間に進むコマ数
-
-    function showError(message) {
-      errorMsgEl.textContent = message;
-      errorMsgEl.style.display = 'block';
+    // 循環グループの状態生成ヘルパー（R1〜R48 / L1〜L48 共通）
+    function createLoopGroup(prefix, maxCount) {
+      return {
+        prefix,
+        maxCount,
+        nodes: [],
+        stepOffset: 0,
+        segmentProgress: 0,
+        enabled: true
+      };
     }
 
-    function clearError() {
-      errorMsgEl.style.display = 'none';
-      errorMsgEl.textContent = '';
+    const rGroup = createLoopGroup('R', 48);
+    const lGroup = createLoopGroup('L', 48);
+    let isSyncRotation = true;
+    let pathSpeedMultiplier = 3.0;
+
+    // モデルの解放処理
+    function clearCurrentModel() {
+      if (!currentModel) return;
+      scene.remove(currentModel);
+      currentModel.traverse((child) => {
+        if (child.isMesh) {
+          child.geometry.dispose();
+          if (Array.isArray(child.material)) {
+            child.material.forEach((m) => m.dispose());
+          } else if (child.material) {
+            child.material.dispose();
+          }
+        }
+      });
+      currentModel = null;
+      mixer = null;
+      animations = [];
+      activeAction = null;
+      rGroup.nodes = [];
+      lGroup.nodes = [];
+      document.getElementById('anim-group').style.display = 'none';
+      document.getElementById('path-group').style.display = 'none';
     }
 
-    function updateSpeedLabel() {
-      speedValue.textContent = `${treadSpeed.toFixed(1)} 駒/秒`;
+    // グループ（R1〜R48 または L1〜L48）のノード収集と初期トランスフォーム記録
+    function populateGroup(model, group, foundMap) {
+      group.nodes = [];
+      group.stepOffset = 0;
+      group.segmentProgress = 0;
+
+      for (let i = 1; i <= group.maxCount; i++) {
+        const name = `${group.prefix}${i}`;
+        const mesh = foundMap[name];
+        if (mesh) {
+          const baseWorldPos = new THREE.Vector3();
+          const baseWorldQuat = new THREE.Quaternion();
+          mesh.getWorldPosition(baseWorldPos);
+          mesh.getWorldQuaternion(baseWorldQuat);
+
+          group.nodes.push({
+            name,
+            mesh,
+            baseWorldPos,
+            baseWorldQuat,
+            initialLocalQuat: mesh.quaternion.clone()
+          });
+        }
+      }
     }
 
-    function updateTreadStatus() {
-      treadStatus.textContent = `R: ${treadGroups.R.objects.length} / L: ${treadGroups.L.objects.length}`;
-    }
+    // R1〜R48 / L1〜L48 の検出とセットアップ
+    function setupAllLoopGroups(model) {
+      model.updateMatrixWorld(true);
+      const foundMap = {};
+      const regex = /^(?:R|L)([1-9]|[1-3][0-9]|4[0-8])$/;
 
-    // R1..R48 / L1..L48 を収集し、各スロット（R1の位置、R2の位置…）の基準姿勢を記録する
-    function setupTreadMeshes(root) {
-      treadGroups.R = { objects: [], slots: [], phase: 0 };
-      treadGroups.L = { objects: [], slots: [], phase: 0 };
-
-      root.updateMatrixWorld(true);
-
-      const found = { R: [], L: [] };
-      const pattern = /^([RL])(\d+)$/i;
-
-      // メッシュまたは名前付きノードのうち R1..R48 / L1..L48 に一致するものを収集
-      // （同一名が重複する場合は最初の1件を採用）
-      const seenNames = new Set();
-
-      root.traverse((obj) => {
-        if (!obj.name) return;
-        const match = obj.name.trim().match(pattern);
-        if (!match) return;
-
-        const side = match[1].toUpperCase();
-        const index = parseInt(match[2], 10);
-        if (index < 1 || index > 48) return;
-
-        const key = `${side}${index}`;
-        if (seenNames.has(key)) return;
-        seenNames.add(key);
-
-        found[side].push({ index, obj });
+      model.traverse((child) => {
+        if (regex.test(child.name)) {
+          if (!foundMap[child.name] || child.isMesh) {
+            foundMap[child.name] = child;
+          }
+        }
       });
 
-      for (const side of ['R', 'L']) {
-        found[side].sort((a, b) => a.index - b.index);
-        const objects = found[side].map((item) => item.obj);
+      populateGroup(model, rGroup, foundMap);
+      populateGroup(model, lGroup, foundMap);
 
-        // 各コマが本来配置されている「スロットi（i = 0..N-1）」のローカル姿勢を保存
-        const slots = objects.map((obj) => ({
-          position: obj.position.clone(),
-          quaternion: obj.quaternion.clone(),
-          scale: obj.scale.clone(),
-        }));
+      const pathGroup = document.getElementById('path-group');
+      const statusEl = document.getElementById('path-status');
+      const rRow = document.getElementById('r-move-toggle').closest('.row');
+      const lRow = document.getElementById('l-move-toggle').closest('.row');
 
-        treadGroups[side] = {
-          objects,
-          slots,
-          phase: 0,
-        };
-      }
+      rRow.style.display = rGroup.nodes.length >= 2 ? 'flex' : 'none';
+      lRow.style.display = lGroup.nodes.length >= 2 ? 'flex' : 'none';
 
-      updateTreadStatus();
-      resetTreadToInitial('R');
-      resetTreadToInitial('L');
-    }
-
-    // 停止中・未移動時は初期（基準）姿勢に戻す
-    function resetTreadToInitial(side) {
-      const group = treadGroups[side];
-      const n = group.objects.length;
-      for (let i = 0; i < n; i++) {
-        const obj = group.objects[i];
-        const slot = group.slots[i];
-        obj.position.copy(slot.position);
-        obj.quaternion.copy(slot.quaternion);
-        obj.scale.copy(slot.scale);
+      if (rGroup.nodes.length >= 2 || lGroup.nodes.length >= 2) {
+        pathGroup.style.display = 'flex';
+        const rNext = rGroup.nodes.length >= 2 ? rGroup.nodes[1].name : '-';
+        const lNext = lGroup.nodes.length >= 2 ? lGroup.nodes[1].name : '-';
+        statusEl.textContent =
+          `R: ${rGroup.nodes.length}個 (R1→${rNext}) / L: ${lGroup.nodes.length}個 (L1→${lNext})`;
+      } else {
+        pathGroup.style.display = 'none';
       }
     }
 
-    // 動いている時のみ有効：
-    // 位置は R1→R2→R3... へ補間移動し、
-    // 角度（回転）は「1つ前のメッシュ（正転時は i-1、逆転時は i+1）」が持っている角度を適用する
-    function applyMovingTreadPhase(side, phase, step) {
-      const group = treadGroups[side];
-      const n = group.objects.length;
-      if (n === 0) return;
+    // ワールド座標・回転を各メッシュの親ローカル空間へ変換して適用するヘルパー
+    const _tempPos = new THREE.Vector3();
+    const _tempQuat = new THREE.Quaternion();
+    const _parentWorldQuat = new THREE.Quaternion();
 
-      const p = ((phase % n) + n) % n;
-      // 進行方向に応じた「1つ前」のオフセット（正転: -1、逆転: +1）
-      const prevOffset = step >= 0 ? -1 : 1;
+    function applyTransformFromSlot(item, slotA, slotB, t) {
+      const mesh = item.mesh;
 
-      // まず全メッシュの移動先位置とスケールを更新
-      for (let i = 0; i < n; i++) {
-        const obj = group.objects[i];
-        const targetPosFloat = i + p;
-        const idxA = Math.floor(targetPosFloat) % n;
-        const idxB = (idxA + 1) % n;
-        const t = targetPosFloat - Math.floor(targetPosFloat);
-
-        const slotA = group.slots[idxA];
-        const slotB = group.slots[idxB];
-
-        obj.position.lerpVectors(slotA.position, slotB.position, t);
-        obj.scale.lerpVectors(slotA.scale, slotB.scale, t);
+      _tempPos.lerpVectors(slotA.baseWorldPos, slotB.baseWorldPos, t);
+      if (mesh.parent) {
+        mesh.parent.worldToLocal(_tempPos);
       }
+      mesh.position.copy(_tempPos);
 
-      // 1つ前のメッシュが持っている現在の角度をコピーして後ろ（進行方向側）のメッシュへ適用
-      const prevQuaternions = group.objects.map((obj) => obj.quaternion.clone());
-      for (let i = 0; i < n; i++) {
-        const prevIdx = (((i + prevOffset) % n) + n) % n;
-        group.objects[i].quaternion.copy(prevQuaternions[prevIdx]);
+      if (isSyncRotation) {
+        _tempQuat.slerpQuaternions(slotA.baseWorldQuat, slotB.baseWorldQuat, t);
+        if (mesh.parent) {
+          mesh.parent.getWorldQuaternion(_parentWorldQuat);
+          _tempQuat.premultiply(_parentWorldQuat.invert());
+        }
+        mesh.quaternion.copy(_tempQuat);
       }
     }
 
-    function updateTreads(delta) {
-      // 動いている時のみ有効
-      const isMoving = treadPlaying && treadSpeed !== 0;
+    // 1グループ分の滑らかな循環移動更新
+    function updateSingleGroupMovement(group, delta) {
+      const count = group.nodes.length;
+      if (!group.enabled || count < 2) return;
 
-      if (!isMoving) {
-        resetTreadToInitial('R');
-        resetTreadToInitial('L');
-        return;
+      const refFrom = group.nodes[group.stepOffset % count];
+      const refTo = group.nodes[(group.stepOffset + 1) % count];
+      const distance = refFrom.baseWorldPos.distanceTo(refTo.baseWorldPos);
+      const angleDiff = refFrom.baseWorldQuat.angleTo(refTo.baseWorldQuat);
+
+      if (distance > 0.0001 || (isSyncRotation && angleDiff > 0.001)) {
+        const effectiveDist = Math.max(distance, angleDiff * 0.5, 0.2);
+        group.segmentProgress += (pathSpeedMultiplier * delta) / effectiveDist;
+      } else {
+        group.segmentProgress = 1;
       }
 
-      const step = delta * treadSpeed * treadDirection;
+      if (group.segmentProgress >= 1) {
+        group.segmentProgress = 0;
+        group.stepOffset = (group.stepOffset + 1) % count;
+      }
 
-      for (const side of ['R', 'L']) {
-        const group = treadGroups[side];
-        const n = group.objects.length;
-        if (n === 0) continue;
+      const smoothT = group.segmentProgress * group.segmentProgress * (3 - 2 * group.segmentProgress);
 
-        group.phase = (group.phase + step) % n;
-        if (group.phase < 0) group.phase += n;
-
-        applyMovingTreadPhase(side, group.phase, step);
+      for (let i = 0; i < count; i++) {
+        const fromSlot = group.nodes[(i + group.stepOffset) % count];
+        const toSlot = group.nodes[(i + group.stepOffset + 1) % count];
+        applyTransformFromSlot(group.nodes[i], fromSlot, toSlot, smoothT);
       }
     }
 
-    function fitCameraToObject(object) {
-      const box = new THREE.Box3().setFromObject(object);
-      if (box.isEmpty()) return;
+    function updateAllLoopGroups(delta) {
+      updateSingleGroupMovement(rGroup, delta);
+      updateSingleGroupMovement(lGroup, delta);
 
+      if (rGroup.nodes.length >= 2 || lGroup.nodes.length >= 2) {
+        const rNext = rGroup.nodes.length >= 2
+          ? rGroup.nodes[(rGroup.stepOffset + 1) % rGroup.nodes.length].name
+          : '-';
+        const lNext = lGroup.nodes.length >= 2
+          ? lGroup.nodes[(lGroup.stepOffset + 1) % lGroup.nodes.length].name
+          : '-';
+        document.getElementById('path-status').textContent =
+          `R: ${rGroup.nodes.length}個 (R1→${rNext}) / L: ${lGroup.nodes.length}個 (L1→${lNext})`;
+      }
+    }
+
+    // モデルのセンタリングとカメラ自動調整
+    function fitModelToView(model) {
+      const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
 
-      const maxDim = Math.max(size.x, size.y, size.z);
-      const fov = camera.fov * (Math.PI / 180);
-      let cameraZ = Math.abs(maxDim / 2 / Math.tan(fov / 2)) * 1.6;
-      cameraZ = Math.max(cameraZ, 0.5);
+      model.position.x += (model.position.x - center.x);
+      model.position.y += (model.position.y - box.min.y);
+      model.position.z += (model.position.z - center.z);
 
-      camera.position.set(
-        center.x + cameraZ * 0.6,
-        center.y + cameraZ * 0.4,
-        center.z + cameraZ
+      const newBox = new THREE.Box3().setFromObject(model);
+      const newCenter = newBox.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z) || 1;
+      const fov = camera.fov * (Math.PI / 180);
+      const distance = Math.abs(maxDim / (2 * Math.tan(fov / 2))) * 1.6;
+
+      defaultTarget.copy(newCenter);
+      defaultCameraPos.set(
+        newCenter.x + distance * 0.7,
+        newCenter.y + distance * 0.5,
+        newCenter.z + distance * 0.9
       );
-      camera.near = Math.max(maxDim / 1000, 0.001);
-      camera.far = Math.max(maxDim * 100, 1000);
+
+      camera.near = maxDim / 100;
+      camera.far = maxDim * 100;
       camera.updateProjectionMatrix();
 
-      controls.target.copy(center);
+      resetCamera();
+    }
+
+    function resetCamera() {
+      camera.position.copy(defaultCameraPos);
+      controls.target.copy(defaultTarget);
       controls.update();
     }
 
-    function disposeObject(root) {
-      root.traverse((child) => {
-        if (child.isMesh) {
-          child.geometry?.dispose();
-          if (Array.isArray(child.material)) {
-            child.material.forEach((mat) => mat?.dispose());
-          } else {
-            child.material?.dispose();
+    // GLBファイル読み込み
+    function loadGLBFile(file) {
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      document.getElementById('file-name').textContent = file.name;
+      document.getElementById('empty-hint').style.display = 'none';
+
+      loader.load(
+        url,
+        (gltf) => {
+          clearCurrentModel();
+          currentModel = gltf.scene;
+          scene.add(currentModel);
+          fitModelToView(currentModel);
+          setupAllLoopGroups(currentModel);
+          applyWireframe(document.getElementById('wireframe-toggle').checked);
+
+          if (gltf.animations && gltf.animations.length > 0) {
+            animations = gltf.animations;
+            mixer = new THREE.AnimationMixer(currentModel);
+            const animSelect = document.getElementById('anim-select');
+            animSelect.innerHTML = '';
+            animations.forEach((clip, index) => {
+              const option = document.createElement('option');
+              option.value = index;
+              option.textContent = clip.name || `Animation ${index + 1}`;
+              animSelect.appendChild(option);
+            });
+            document.getElementById('anim-group').style.display = 'flex';
+            playAnimation(0);
           }
+          URL.revokeObjectURL(url);
+        },
+        undefined,
+        (error) => {
+          console.error('GLB読み込みエラー:', error);
+          alert('ファイルの読み込みに失敗しました。有効な .glb / .gltf ファイルか確認してください。');
+          URL.revokeObjectURL(url);
+        }
+      );
+    }
+
+    function playAnimation(index) {
+      if (!mixer || !animations[index]) return;
+      if (activeAction) activeAction.stop();
+      activeAction = mixer.clipAction(animations[index]);
+      activeAction.play();
+      isPlaying = true;
+      document.getElementById('anim-play-btn').textContent = '一時停止';
+    }
+
+    function applyWireframe(enabled) {
+      if (!currentModel) return;
+      currentModel.traverse((child) => {
+        if (child.isMesh && child.material) {
+          const materials = Array.isArray(child.material) ? child.material : [child.material];
+          materials.forEach((mat) => { mat.wireframe = enabled; });
         }
       });
     }
 
-    function loadGlbFile(file) {
-      if (!file) return;
-      clearError();
+    // UIイベント
+    document.getElementById('file-input').addEventListener('change', (e) => {
+      loadGLBFile(e.target.files[0]);
+    });
 
-      if (!file.name.toLowerCase().endsWith('.glb')) {
-        showError('.glb ファイルを選択してください。');
-        return;
+    document.getElementById('r-move-toggle').addEventListener('change', (e) => {
+      rGroup.enabled = e.target.checked;
+    });
+
+    document.getElementById('l-move-toggle').addEventListener('change', (e) => {
+      lGroup.enabled = e.target.checked;
+    });
+
+    document.getElementById('path-rot-toggle').addEventListener('change', (e) => {
+      isSyncRotation = e.target.checked;
+      if (!isSyncRotation) {
+        [...rGroup.nodes, ...lGroup.nodes].forEach((item) => {
+          item.mesh.quaternion.copy(item.initialLocalQuat);
+        });
       }
-
-      if (currentObjectUrl) {
-        URL.revokeObjectURL(currentObjectUrl);
-      }
-
-      currentObjectUrl = URL.createObjectURL(file);
-      fileNameEl.textContent = file.name;
-
-      loader.load(
-        currentObjectUrl,
-        (gltf) => {
-          if (currentModel) {
-            scene.remove(currentModel);
-            disposeObject(currentModel);
-            currentModel = null;
-          }
-          mixer = null;
-
-          currentModel = gltf.scene;
-          scene.add(currentModel);
-          setupTreadMeshes(currentModel);
-          fitCameraToObject(currentModel);
-
-          if (gltf.animations && gltf.animations.length > 0) {
-            mixer = new THREE.AnimationMixer(currentModel);
-            const action = mixer.clipAction(gltf.animations[0]);
-            action.play();
-          }
-        },
-        undefined,
-        (err) => {
-          console.error(err);
-          showError('GLBファイルの読み込みに失敗しました。');
-        }
-      );
-    }
-
-    toggleTreadBtn.addEventListener('click', () => {
-      treadPlaying = !treadPlaying;
-      toggleTreadBtn.textContent = treadPlaying ? '履帯: 再生中' : '履帯: 一時停止';
     });
 
-    reverseTreadBtn.addEventListener('click', () => {
-      treadDirection *= -1;
-      reverseTreadBtn.textContent = treadDirection === 1 ? '逆転' : '正転中';
+    document.getElementById('path-speed-slider').addEventListener('input', (e) => {
+      pathSpeedMultiplier = parseFloat(e.target.value);
     });
 
-    speedRange.addEventListener('input', (e) => {
-      treadSpeed = parseFloat(e.target.value);
-      updateSpeedLabel();
+    document.getElementById('wireframe-toggle').addEventListener('change', (e) => {
+      applyWireframe(e.target.checked);
     });
 
-    fileInput.addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
-      loadGlbFile(file);
+    document.getElementById('autorotate-toggle').addEventListener('change', (e) => {
+      controls.autoRotate = e.target.checked;
     });
 
-    // ドラッグ＆ドロップ対応
+    document.getElementById('grid-toggle').addEventListener('change', (e) => {
+      gridHelper.visible = e.target.checked;
+    });
+
+    document.getElementById('light-slider').addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      dirLight.intensity = val;
+      renderer.toneMappingExposure = val / 1.5;
+    });
+
+    document.getElementById('bg-select').addEventListener('change', (e) => {
+      scene.background = new THREE.Color(e.target.value);
+    });
+
+    document.getElementById('reset-camera-btn').addEventListener('click', resetCamera);
+
+    document.getElementById('anim-select').addEventListener('change', (e) => {
+      playAnimation(parseInt(e.target.value, 10));
+    });
+
+    document.getElementById('anim-play-btn').addEventListener('click', () => {
+      if (!activeAction) return;
+      isPlaying = !isPlaying;
+      activeAction.paused = !isPlaying;
+      document.getElementById('anim-play-btn').textContent = isPlaying ? '一時停止' : '再生';
+    });
+
+    // ドラッグ＆ドロップ
+    const dropOverlay = document.getElementById('drop-overlay');
     window.addEventListener('dragover', (e) => {
       e.preventDefault();
       dropOverlay.classList.add('active');
     });
-
     window.addEventListener('dragleave', (e) => {
-      if (e.relatedTarget === null) {
-        dropOverlay.classList.remove('active');
-      }
+      if (e.relatedTarget === null) dropOverlay.classList.remove('active');
     });
-
     window.addEventListener('drop', (e) => {
       e.preventDefault();
       dropOverlay.classList.remove('active');
-      const file = e.dataTransfer?.files?.[0];
-      loadGlbFile(file);
+      if (e.dataTransfer.files.length > 0) {
+        loadGLBFile(e.dataTransfer.files[0]);
+      }
     });
 
+    // リサイズ対応
     window.addEventListener('resize', () => {
-      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
-      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    updateSpeedLabel();
-    updateTreadStatus();
-
+    // 描画ループ
     function animate() {
       requestAnimationFrame(animate);
-      const delta = Math.min(clock.getDelta(), 0.1);
-      if (mixer) {
-        mixer.update(delta);
-      }
-      updateTreads(delta);
+      const delta = clock.getDelta();
+      if (mixer && isPlaying) mixer.update(delta);
+      updateAllLoopGroups(delta);
       controls.update();
       renderer.render(scene, camera);
     }
-
     animate();
   </script>
 </body>
