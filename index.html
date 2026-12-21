@@ -287,7 +287,7 @@
       const pattern = /^([RL])(\d+)$/i;
 
       // メッシュまたは名前付きノードのうち R1..R48 / L1..L48 に一致するものを収集
-      // （同一名が重複する場合はメッシュ優先、または最初の1件を採用）
+      // （同一名が重複する場合は最初の1件を採用）
       const seenNames = new Set();
 
       root.traverse((obj) => {
@@ -311,8 +311,6 @@
         const objects = found[side].map((item) => item.obj);
 
         // 各コマが本来配置されている「スロットi（i = 0..N-1）」のローカル姿勢を保存
-        // phase = 0 のとき、objects[k] は slots[k] の位置・回転・スケールにいる
-        // phase = 1 のとき、objects[k] は slots[(k + 1) % N]（R1ならR2の位置、R2ならR3の位置…）へ移動する
         const slots = objects.map((obj) => ({
           position: obj.position.clone(),
           quaternion: obj.quaternion.clone(),
@@ -327,19 +325,36 @@
       }
 
       updateTreadStatus();
-      applyTreadPhase('R', 0);
-      applyTreadPhase('L', 0);
+      resetTreadToInitial('R');
+      resetTreadToInitial('L');
     }
 
-    // 指定した位相（phase: 浮動小数点）に基づいて各履帯コマの位置・回転を補間更新する
-    function applyTreadPhase(side, phase) {
+    // 停止中・未移動時は初期（基準）姿勢に戻す
+    function resetTreadToInitial(side) {
+      const group = treadGroups[side];
+      const n = group.objects.length;
+      for (let i = 0; i < n; i++) {
+        const obj = group.objects[i];
+        const slot = group.slots[i];
+        obj.position.copy(slot.position);
+        obj.quaternion.copy(slot.quaternion);
+        obj.scale.copy(slot.scale);
+      }
+    }
+
+    // 動いている時のみ有効：
+    // 位置は R1→R2→R3... へ補間移動し、
+    // 角度（回転）は「1つ前のメッシュ（正転時は i-1、逆転時は i+1）」が持っている角度を適用する
+    function applyMovingTreadPhase(side, phase, step) {
       const group = treadGroups[side];
       const n = group.objects.length;
       if (n === 0) return;
 
-      // 正のモジュロ [0, n) に正規化
       const p = ((phase % n) + n) % n;
+      // 進行方向に応じた「1つ前」のオフセット（正転: -1、逆転: +1）
+      const prevOffset = step >= 0 ? -1 : 1;
 
+      // まず全メッシュの移動先位置とスケールを更新
       for (let i = 0; i < n; i++) {
         const obj = group.objects[i];
         const targetPosFloat = i + p;
@@ -351,13 +366,26 @@
         const slotB = group.slots[idxB];
 
         obj.position.lerpVectors(slotA.position, slotB.position, t);
-        obj.quaternion.slerpQuaternions(slotA.quaternion, slotB.quaternion, t);
         obj.scale.lerpVectors(slotA.scale, slotB.scale, t);
+      }
+
+      // 1つ前のメッシュが持っている現在の角度をコピーして後ろ（進行方向側）のメッシュへ適用
+      const prevQuaternions = group.objects.map((obj) => obj.quaternion.clone());
+      for (let i = 0; i < n; i++) {
+        const prevIdx = (((i + prevOffset) % n) + n) % n;
+        group.objects[i].quaternion.copy(prevQuaternions[prevIdx]);
       }
     }
 
     function updateTreads(delta) {
-      if (!treadPlaying || treadSpeed === 0) return;
+      // 動いている時のみ有効
+      const isMoving = treadPlaying && treadSpeed !== 0;
+
+      if (!isMoving) {
+        resetTreadToInitial('R');
+        resetTreadToInitial('L');
+        return;
+      }
 
       const step = delta * treadSpeed * treadDirection;
 
@@ -369,7 +397,7 @@
         group.phase = (group.phase + step) % n;
         if (group.phase < 0) group.phase += n;
 
-        applyTreadPhase(side, group.phase);
+        applyMovingTreadPhase(side, group.phase, step);
       }
     }
 
