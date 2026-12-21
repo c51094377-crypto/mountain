@@ -35,7 +35,7 @@
       flex-wrap: wrap;
       align-items: center;
       gap: 10px;
-      background: rgba(24, 27, 34, 0.9);
+      background: rgba(24, 27, 34, 0.92);
       backdrop-filter: blur(8px);
       border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 10px;
@@ -69,7 +69,7 @@
     .file-name {
       font-size: 13px;
       color: #cbd5e1;
-      max-width: 160px;
+      max-width: 150px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -100,7 +100,7 @@
     }
 
     input[type="range"] {
-      width: 80px;
+      width: 76px;
       accent-color: #3b82f6;
       cursor: pointer;
     }
@@ -118,7 +118,7 @@
       z-index: 10;
       font-size: 12px;
       color: #94a3b8;
-      background: rgba(24, 27, 34, 0.78);
+      background: rgba(24, 27, 34, 0.82);
       padding: 6px 12px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.08);
@@ -177,18 +177,26 @@
     <div class="control-group">
       <button class="btn" id="toggle-play" type="button">一時停止</button>
       <label for="speed-range">速度:</label>
-      <input type="range" id="speed-range" min="0.05" max="2.5" step="0.05" value="0.35" />
-      <span id="speed-value">0.35</span>
+      <input type="range" id="speed-range" min="0.05" max="3.0" step="0.05" value="0.40" />
+      <span id="speed-value">0.40</span>
     </div>
 
     <div class="control-group">
-      <label for="follow-mode">反映:</label>
-      <select id="follow-mode">
-        <option value="direct" selected>経路補間そのまま</option>
-        <option value="smooth">ゆっくり追従</option>
+      <label for="angle-mode">角度:</label>
+      <select id="angle-mode">
+        <option value="station" selected>コマ角度 (R1→R2)</option>
+        <option value="pathDelta">経路進行角度 (座標変化から算出)</option>
+        <option value="combined">コマ角度 × 経路進行角度</option>
       </select>
-      <label for="smooth-range">滑らかさ:</label>
-      <input type="range" id="smooth-range" min="2" max="30" step="1" value="12" />
+      <label for="forward-axis">進行軸:</label>
+      <select id="forward-axis">
+        <option value="z" selected>+Z</option>
+        <option value="-z">-Z</option>
+        <option value="x">+X</option>
+        <option value="-x">-X</option>
+        <option value="y">+Y</option>
+        <option value="-y">-Y</option>
+      </select>
     </div>
 
     <div class="control-group">
@@ -199,7 +207,7 @@
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム / R1〜R48・L1〜L48 追従</div>
+  <div class="hint">左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム / R1〜R48・L1〜L48 独立メッシュ追従</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -216,8 +224,8 @@
     const togglePlayBtn = document.getElementById('toggle-play');
     const speedRange = document.getElementById('speed-range');
     const speedValueEl = document.getElementById('speed-value');
-    const followModeSelect = document.getElementById('follow-mode');
-    const smoothRange = document.getElementById('smooth-range');
+    const angleModeSelect = document.getElementById('angle-mode');
+    const forwardAxisSelect = document.getElementById('forward-axis');
     const trackStatusEl = document.getElementById('track-status');
 
     const scene = new THREE.Scene();
@@ -260,8 +268,8 @@
 
     let isPlaying = true;
     let moveSpeed = parseFloat(speedRange.value);
-    let followMode = followModeSelect.value;
-    let smoothness = parseFloat(smoothRange.value);
+    let angleMode = angleModeSelect.value;
+    let forwardAxisName = forwardAxisSelect.value;
     let trackPhase = 0;
 
     let trackChains = [];
@@ -273,11 +281,30 @@
 
     const tmpWorldQuatA = new THREE.Quaternion();
     const tmpWorldQuatB = new THREE.Quaternion();
+    const tmpStationQuat = new THREE.Quaternion();
+    const tmpStepDeltaQuat = new THREE.Quaternion();
     const tmpTargetWorldQuat = new THREE.Quaternion();
     const tmpParentWorldQuat = new THREE.Quaternion();
     const tmpParentWorldQuatInv = new THREE.Quaternion();
     const tmpTargetLocalQuat = new THREE.Quaternion();
-    const tmpCurrentLocalQuat = new THREE.Quaternion();
+
+    const tmpDirA = new THREE.Vector3();
+    const tmpDirB = new THREE.Vector3();
+    const tmpDirInterp = new THREE.Vector3();
+
+    function getAxisVector(axisName) {
+      switch (axisName) {
+        case '-z': return new THREE.Vector3(0, 0, -1);
+        case 'x':  return new THREE.Vector3(1, 0, 0);
+        case '-x': return new THREE.Vector3(-1, 0, 0);
+        case 'y':  return new THREE.Vector3(0, 1, 0);
+        case '-y': return new THREE.Vector3(0, -1, 0);
+        case 'z':
+        default:   return new THREE.Vector3(0, 0, 1);
+      }
+    }
+
+    let localForwardAxis = getAxisVector(forwardAxisName);
 
     togglePlayBtn.addEventListener('click', () => {
       isPlaying = !isPlaying;
@@ -289,12 +316,14 @@
       speedValueEl.textContent = moveSpeed.toFixed(2);
     });
 
-    followModeSelect.addEventListener('change', () => {
-      followMode = followModeSelect.value;
+    angleModeSelect.addEventListener('change', () => {
+      angleMode = angleModeSelect.value;
     });
 
-    smoothRange.addEventListener('input', () => {
-      smoothness = parseFloat(smoothRange.value);
+    forwardAxisSelect.addEventListener('change', () => {
+      forwardAxisName = forwardAxisSelect.value;
+      localForwardAxis = getAxisVector(forwardAxisName);
+      recomputeChainPathDirections();
     });
 
     function showError(message) {
@@ -345,12 +374,57 @@
       });
     }
 
+    /**
+     * 各ステーション i の座標から i+1 への進行方向ベクトルと、
+     * 初期ワールド姿勢に対する相対回転差分を算出する。
+     */
+    function computePathMetrics(stations) {
+      const n = stations.length;
+      for (let i = 0; i < n; i++) {
+        const curr = stations[i];
+        const next = stations[(i + 1) % n];
+        const dir = new THREE.Vector3().subVectors(next.worldPos, curr.worldPos);
+        if (dir.lengthSq() > 1e-10) {
+          dir.normalize();
+        } else {
+          dir.copy(localForwardAxis).applyQuaternion(curr.worldQuat).normalize();
+        }
+        curr.pathDir = dir;
+      }
+
+      for (let i = 0; i < n; i++) {
+        const curr = stations[i];
+        const next = stations[(i + 1) % n];
+
+        // 初期姿勢のローカル進行軸がワールド空間で向いている方向
+        const initForwardA = localForwardAxis.clone().applyQuaternion(curr.worldQuat).normalize();
+        const initForwardB = localForwardAxis.clone().applyQuaternion(next.worldQuat).normalize();
+
+        // 初期姿勢同士の回転差分（R1 -> R2 の回転差）
+        const stationDiff = curr.worldQuat.clone().invert().multiply(next.worldQuat).normalize();
+        curr.stationDiffQuat = stationDiff;
+
+        // 経路の進行方向（接線ベクトル）の変化量
+        const tangentDelta = new THREE.Quaternion().setFromUnitVectors(initForwardA, initForwardB).normalize();
+        curr.tangentDeltaQuat = tangentDelta;
+
+        // 経路進行方向そのものを向く回転（初期ワールド回転を基準に initForwardA -> pathDir へ回転）
+        const alignToPath = new THREE.Quaternion().setFromUnitVectors(initForwardA, curr.pathDir).normalize();
+        curr.pathAlignedQuat = alignToPath.clone().multiply(curr.worldQuat).normalize();
+      }
+    }
+
+    function recomputeChainPathDirections() {
+      for (const chain of trackChains) {
+        computePathMetrics(chain.stations);
+      }
+    }
+
     function buildTrackChain(root, prefix, count) {
       root.updateMatrixWorld(true);
       const nodes = [];
       const stations = [];
-      let meshCount = 0;
-      let groupCount = 0;
+      let foundCount = 0;
 
       for (let i = 1; i <= count; i++) {
         const targetName = `${prefix}${i}`;
@@ -366,9 +440,7 @@
           return null;
         }
 
-        if (found.isMesh) meshCount++;
-        else groupCount++;
-
+        foundCount++;
         const worldPos = new THREE.Vector3();
         const worldQuat = new THREE.Quaternion();
         found.getWorldPosition(worldPos);
@@ -376,12 +448,18 @@
 
         nodes.push(found);
         stations.push({
+          name: targetName,
           worldPos,
-          worldQuat
+          worldQuat,
+          pathDir: new THREE.Vector3(),
+          stationDiffQuat: new THREE.Quaternion(),
+          tangentDeltaQuat: new THREE.Quaternion(),
+          pathAlignedQuat: new THREE.Quaternion()
         });
       }
 
-      return { prefix, nodes, stations, meshCount, groupCount };
+      computePathMetrics(stations);
+      return { prefix, nodes, stations, foundCount };
     }
 
     function setupTracks(root) {
@@ -394,16 +472,12 @@
       if (rightChain) trackChains.push(rightChain);
       if (leftChain) trackChains.push(leftChain);
 
-      const detectedLabels = [];
-      if (rightChain) {
-        detectedLabels.push(`R1〜R${TRACK_COUNT}(Mesh:${rightChain.meshCount}/Node:${rightChain.groupCount})`);
-      }
-      if (leftChain) {
-        detectedLabels.push(`L1〜L${TRACK_COUNT}(Mesh:${leftChain.meshCount}/Node:${leftChain.groupCount})`);
-      }
+      const detected = [];
+      if (rightChain) detected.push(`R1〜R${rightChain.foundCount}`);
+      if (leftChain) detected.push(`L1〜L${leftChain.foundCount}`);
 
-      if (detectedLabels.length > 0) {
-        trackStatusEl.textContent = `履帯: ${detectedLabels.join(' / ')}`;
+      if (detected.length > 0) {
+        trackStatusEl.textContent = `履帯: ${detected.join(' / ')} 検出`;
       } else {
         trackStatusEl.textContent = '履帯: R1..R48 / L1..L48 未検出';
       }
@@ -415,8 +489,6 @@
       if (isPlaying) {
         trackPhase = (trackPhase + delta * moveSpeed) % TRACK_COUNT;
       }
-
-      const alphaSmooth = 1 - Math.exp(-delta * smoothness);
 
       for (const chain of trackChains) {
         const { nodes, stations } = chain;
@@ -432,16 +504,43 @@
           const stA = stations[idxA];
           const stB = stations[idxB];
 
-          // ワールド座標・ワールド回転の補間（idxA -> idxB）
+          // 1. ワールド座標上の補間位置（idxA -> idxB）
           tmpWorldPosA.copy(stA.worldPos);
           tmpWorldPosB.copy(stB.worldPos);
           tmpTargetWorldPos.lerpVectors(tmpWorldPosA, tmpWorldPosB, t);
 
-          tmpWorldQuatA.copy(stA.worldQuat);
-          tmpWorldQuatB.copy(stB.worldQuat);
-          tmpTargetWorldQuat.slerpQuaternions(tmpWorldQuatA, tmpWorldQuatB, t).normalize();
+          // 2. ワールド回転の算出
+          if (angleMode === 'pathDelta') {
+            // 初期姿勢を基準に、経路の進行方向変化（idxA -> idxB）を滑らかに適用
+            tmpDirA.copy(stA.pathDir);
+            tmpDirB.copy(stB.pathDir);
+            tmpDirInterp.lerpVectors(tmpDirA, tmpDirB, t);
+            if (tmpDirInterp.lengthSq() > 1e-10) {
+              tmpDirInterp.normalize();
+            } else {
+              tmpDirInterp.copy(tmpDirA);
+            }
 
-          // 親のワールド変換からローカル座標・ローカル回転へ変換
+            const baseForward = localForwardAxis.clone().applyQuaternion(stA.worldQuat).normalize();
+            tmpStepDeltaQuat.setFromUnitVectors(baseForward, tmpDirInterp).normalize();
+            tmpTargetWorldQuat.multiplyQuaternions(tmpStepDeltaQuat, stA.worldQuat).normalize();
+          } else if (angleMode === 'combined') {
+            // コマ角度補間と経路進行角度の両方を反映
+            tmpStationQuat.slerpQuaternions(stA.worldQuat, stB.worldQuat, t).normalize();
+            tmpDirA.copy(stA.pathDir);
+            tmpDirB.copy(stB.pathDir);
+            tmpDirInterp.lerpVectors(tmpDirA, tmpDirB, t).normalize();
+            const baseForward = localForwardAxis.clone().applyQuaternion(tmpStationQuat).normalize();
+            tmpStepDeltaQuat.setFromUnitVectors(baseForward, tmpDirInterp).normalize();
+            tmpTargetWorldQuat.multiplyQuaternions(tmpStepDeltaQuat, tmpStationQuat).normalize();
+          } else {
+            // コマ角度補間（idxA の角度から idxB の角度へ直接 SLERP）
+            tmpWorldQuatA.copy(stA.worldQuat);
+            tmpWorldQuatB.copy(stB.worldQuat);
+            tmpTargetWorldQuat.slerpQuaternions(tmpWorldQuatA, tmpWorldQuatB, t).normalize();
+          }
+
+          // 3. 親ノードのワールド回転を考慮してローカル座標・ローカル角度に変換し直接反映
           if (node.parent) {
             node.parent.updateWorldMatrix(true, false);
             tmpTargetLocalPos.copy(tmpTargetWorldPos);
@@ -455,21 +554,8 @@
             tmpTargetLocalQuat.copy(tmpTargetWorldQuat);
           }
 
-          tmpCurrentLocalQuat.copy(node.quaternion).normalize();
-          if (tmpCurrentLocalQuat.dot(tmpTargetLocalQuat) < 0) {
-            tmpTargetLocalQuat.x *= -1;
-            tmpTargetLocalQuat.y *= -1;
-            tmpTargetLocalQuat.z *= -1;
-            tmpTargetLocalQuat.w *= -1;
-          }
-
-          if (followMode === 'direct') {
-            node.position.copy(tmpTargetLocalPos);
-            node.quaternion.copy(tmpTargetLocalQuat);
-          } else {
-            node.position.lerp(tmpTargetLocalPos, alphaSmooth);
-            node.quaternion.slerpQuaternions(tmpCurrentLocalQuat, tmpTargetLocalQuat, alphaSmooth).normalize();
-          }
+          node.position.copy(tmpTargetLocalPos);
+          node.quaternion.copy(tmpTargetLocalQuat);
         }
       }
     }
