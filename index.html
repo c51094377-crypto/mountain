@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GLB 表示</title>
+  <title>GLB ビューア（履帯アニメーション対応）</title>
   <style>
     * {
       box-sizing: border-box;
@@ -15,34 +15,148 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", sans-serif;
       background: #14161a;
       color: #f1f5f9;
-      font-family: sans-serif;
     }
 
-    #bar {
-      position: fixed;
-      top: 12px;
-      left: 12px;
-      z-index: 10;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      background: rgba(24, 27, 34, 0.9);
-      padding: 8px 12px;
-      border-radius: 8px;
-    }
-
-    #file-input {
-      color: #f1f5f9;
-      font-size: 13px;
-    }
-
-    #canvas-wrap {
+    #canvas-container {
       width: 100%;
       height: 100%;
+      position: relative;
+    }
+
+    .toolbar {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      background: rgba(24, 27, 34, 0.88);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 10px 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .file-label, .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #3b82f6;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .file-label:hover, .ctrl-btn:hover {
+      background: #2563eb;
+    }
+
+    .ctrl-btn.secondary {
+      background: #334155;
+    }
+
+    .ctrl-btn.secondary:hover {
+      background: #475569;
+    }
+
+    #glb-input {
+      display: none;
+    }
+
+    .file-name {
+      font-size: 13px;
+      color: #cbd5e1;
+      max-width: 220px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ctrl-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: #cbd5e1;
+      padding-left: 4px;
+      border-left: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .ctrl-group input[type="range"] {
+      width: 90px;
+      accent-color: #3b82f6;
+      cursor: pointer;
+    }
+
+    .status-badge {
+      font-size: 12px;
+      color: #93c5fd;
+      background: rgba(59, 130, 246, 0.15);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      font-size: 12px;
+      color: #94a3b8;
+      background: rgba(24, 27, 34, 0.78);
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(59, 130, 246, 0.2);
+      border: 3px dashed #60a5fa;
+      font-size: 20px;
+      font-weight: 700;
+      color: #eff6ff;
+      pointer-events: none;
+    }
+
+    .drop-overlay.active {
+      display: flex;
+    }
+
+    .error-msg {
+      position: fixed;
+      top: 76px;
+      left: 16px;
+      z-index: 15;
+      background: rgba(185, 28, 28, 0.92);
+      color: #fff;
+      font-size: 13px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      display: none;
     }
   </style>
+
   <script type="importmap">
     {
       "imports": {
@@ -53,52 +167,243 @@
   </script>
 </head>
 <body>
-  <div id="bar">
-    <input type="file" id="file-input" accept=".glb,model/gltf-binary" />
-    <span id="status">未選択</span>
+  <div class="toolbar">
+    <label class="file-label" for="glb-input">GLBファイルを選択</label>
+    <input type="file" id="glb-input" accept=".glb,model/gltf-binary" />
+    <span class="file-name" id="file-name">ファイル未選択</span>
+
+    <div class="ctrl-group">
+      <button type="button" class="ctrl-btn" id="toggle-tread-btn">履帯: 再生中</button>
+      <button type="button" class="ctrl-btn secondary" id="reverse-tread-btn">逆転</button>
+      <label for="speed-range">速度</label>
+      <input type="range" id="speed-range" min="0" max="30" step="0.5" value="8" />
+      <span id="speed-value">8.0 駒/秒</span>
+    </div>
+
+    <span class="status-badge" id="tread-status">R: 0 / L: 0</span>
   </div>
-  <div id="canvas-wrap"></div>
+
+  <div class="error-msg" id="error-msg"></div>
+  <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
+  <div id="canvas-container"></div>
+  <div class="hint">左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム / ドラッグ＆ドロップ対応</div>
 
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-    const wrap = document.getElementById('canvas-wrap');
-    const fileInput = document.getElementById('file-input');
-    const statusEl = document.getElementById('status');
+    const container = document.getElementById('canvas-container');
+    const fileInput = document.getElementById('glb-input');
+    const fileNameEl = document.getElementById('file-name');
+    const errorMsgEl = document.getElementById('error-msg');
+    const dropOverlay = document.getElementById('drop-overlay');
+    const toggleTreadBtn = document.getElementById('toggle-tread-btn');
+    const reverseTreadBtn = document.getElementById('reverse-tread-btn');
+    const speedRange = document.getElementById('speed-range');
+    const speedValue = document.getElementById('speed-value');
+    const treadStatus = document.getElementById('tread-status');
 
+    // シーン・カメラ・レンダラーの初期化
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x14161a);
 
-    const camera = new THREE.PerspectiveCamera(45, wrap.clientWidth / wrap.clientHeight, 0.01, 1000);
+    const camera = new THREE.PerspectiveCamera(
+      45,
+      container.clientWidth / container.clientHeight,
+      0.01,
+      1000
+    );
     camera.position.set(2, 2, 3);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+    renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    wrap.appendChild(renderer.domElement);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 1.4));
+    // 照明とグリッド
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
+    scene.add(hemiLight);
+
     const dirLight = new THREE.DirectionalLight(0xffffff, 2.0);
     dirLight.position.set(5, 8, 5);
     scene.add(dirLight);
-    scene.add(new THREE.GridHelper(10, 10, 0x334155, 0x1e293b));
+
+    const gridHelper = new THREE.GridHelper(10, 10, 0x334155, 0x1e293b);
+    scene.add(gridHelper);
 
     const loader = new GLTFLoader();
     let currentModel = null;
-    let currentUrl = null;
+    let currentObjectUrl = null;
+    let mixer = null;
+    const clock = new THREE.Clock();
 
-    function disposeModel(obj) {
-      obj.traverse((child) => {
+    // 履帯制御用データ
+    // 各履帯グループ（R / L）ごとに：
+    // - objects: [R1, R2, ..., R48] の配列
+    // - slots: 各コマの初期（基準）トランスフォーム（位置・回転・スケール）を保持
+    // - phase: 現在の進行量（浮動小数点：0 〜 count の範囲でループ）
+    const treadGroups = {
+      R: { objects: [], slots: [], phase: 0 },
+      L: { objects: [], slots: [], phase: 0 },
+    };
+
+    let treadPlaying = true;
+    let treadDirection = 1; // 1: 正転 (R1->R2->...), -1: 逆転
+    let treadSpeed = parseFloat(speedRange.value); // 1秒間に進むコマ数
+
+    function showError(message) {
+      errorMsgEl.textContent = message;
+      errorMsgEl.style.display = 'block';
+    }
+
+    function clearError() {
+      errorMsgEl.style.display = 'none';
+      errorMsgEl.textContent = '';
+    }
+
+    function updateSpeedLabel() {
+      speedValue.textContent = `${treadSpeed.toFixed(1)} 駒/秒`;
+    }
+
+    function updateTreadStatus() {
+      treadStatus.textContent = `R: ${treadGroups.R.objects.length} / L: ${treadGroups.L.objects.length}`;
+    }
+
+    // R1..R48 / L1..L48 を収集し、各スロット（R1の位置、R2の位置…）の基準姿勢を記録する
+    function setupTreadMeshes(root) {
+      treadGroups.R = { objects: [], slots: [], phase: 0 };
+      treadGroups.L = { objects: [], slots: [], phase: 0 };
+
+      root.updateMatrixWorld(true);
+
+      const found = { R: [], L: [] };
+      const pattern = /^([RL])(\d+)$/i;
+
+      // メッシュまたは名前付きノードのうち R1..R48 / L1..L48 に一致するものを収集
+      // （同一名が重複する場合はメッシュ優先、または最初の1件を採用）
+      const seenNames = new Set();
+
+      root.traverse((obj) => {
+        if (!obj.name) return;
+        const match = obj.name.trim().match(pattern);
+        if (!match) return;
+
+        const side = match[1].toUpperCase();
+        const index = parseInt(match[2], 10);
+        if (index < 1 || index > 48) return;
+
+        const key = `${side}${index}`;
+        if (seenNames.has(key)) return;
+        seenNames.add(key);
+
+        found[side].push({ index, obj });
+      });
+
+      for (const side of ['R', 'L']) {
+        found[side].sort((a, b) => a.index - b.index);
+        const objects = found[side].map((item) => item.obj);
+
+        // 各コマが本来配置されている「スロットi（i = 0..N-1）」のローカル姿勢を保存
+        // phase = 0 のとき、objects[k] は slots[k] の位置・回転・スケールにいる
+        // phase = 1 のとき、objects[k] は slots[(k + 1) % N]（R1ならR2の位置、R2ならR3の位置…）へ移動する
+        const slots = objects.map((obj) => ({
+          position: obj.position.clone(),
+          quaternion: obj.quaternion.clone(),
+          scale: obj.scale.clone(),
+        }));
+
+        treadGroups[side] = {
+          objects,
+          slots,
+          phase: 0,
+        };
+      }
+
+      updateTreadStatus();
+      applyTreadPhase('R', 0);
+      applyTreadPhase('L', 0);
+    }
+
+    // 指定した位相（phase: 浮動小数点）に基づいて各履帯コマの位置・回転を補間更新する
+    function applyTreadPhase(side, phase) {
+      const group = treadGroups[side];
+      const n = group.objects.length;
+      if (n === 0) return;
+
+      // 正のモジュロ [0, n) に正規化
+      const p = ((phase % n) + n) % n;
+
+      for (let i = 0; i < n; i++) {
+        const obj = group.objects[i];
+        const targetPosFloat = i + p;
+        const idxA = Math.floor(targetPosFloat) % n;
+        const idxB = (idxA + 1) % n;
+        const t = targetPosFloat - Math.floor(targetPosFloat);
+
+        const slotA = group.slots[idxA];
+        const slotB = group.slots[idxB];
+
+        obj.position.lerpVectors(slotA.position, slotB.position, t);
+        obj.quaternion.slerpQuaternions(slotA.quaternion, slotB.quaternion, t);
+        obj.scale.lerpVectors(slotA.scale, slotB.scale, t);
+      }
+    }
+
+    function updateTreads(delta) {
+      if (!treadPlaying || treadSpeed === 0) return;
+
+      const step = delta * treadSpeed * treadDirection;
+
+      for (const side of ['R', 'L']) {
+        const group = treadGroups[side];
+        const n = group.objects.length;
+        if (n === 0) continue;
+
+        group.phase = (group.phase + step) % n;
+        if (group.phase < 0) group.phase += n;
+
+        applyTreadPhase(side, group.phase);
+      }
+    }
+
+    function fitCameraToObject(object) {
+      const box = new THREE.Box3().setFromObject(object);
+      if (box.isEmpty()) return;
+
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+
+      const maxDim = Math.max(size.x, size.y, size.z);
+      const fov = camera.fov * (Math.PI / 180);
+      let cameraZ = Math.abs(maxDim / 2 / Math.tan(fov / 2)) * 1.6;
+      cameraZ = Math.max(cameraZ, 0.5);
+
+      camera.position.set(
+        center.x + cameraZ * 0.6,
+        center.y + cameraZ * 0.4,
+        center.z + cameraZ
+      );
+      camera.near = Math.max(maxDim / 1000, 0.001);
+      camera.far = Math.max(maxDim * 100, 1000);
+      camera.updateProjectionMatrix();
+
+      controls.target.copy(center);
+      controls.update();
+    }
+
+    function disposeObject(root) {
+      root.traverse((child) => {
         if (child.isMesh) {
           child.geometry?.dispose();
           if (Array.isArray(child.material)) {
-            child.material.forEach((m) => m?.dispose());
+            child.material.forEach((mat) => mat?.dispose());
           } else {
             child.material?.dispose();
           }
@@ -106,61 +411,111 @@
       });
     }
 
-    function fitCamera(obj) {
-      const box = new THREE.Box3().setFromObject(obj);
-      if (box.isEmpty()) return;
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-      const maxDim = Math.max(size.x, size.y, size.z);
-      const fov = camera.fov * (Math.PI / 180);
-      const dist = Math.max(Math.abs(maxDim / 2 / Math.tan(fov / 2)) * 1.6, 0.5);
-      camera.position.set(center.x + dist * 0.6, center.y + dist * 0.4, center.z + dist);
-      camera.near = Math.max(maxDim / 1000, 0.001);
-      camera.far = Math.max(maxDim * 100, 1000);
-      camera.updateProjectionMatrix();
-      controls.target.copy(center);
-      controls.update();
-    }
-
-    fileInput.addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
+    function loadGlbFile(file) {
       if (!file) return;
+      clearError();
 
-      if (currentUrl) URL.revokeObjectURL(currentUrl);
-      currentUrl = URL.createObjectURL(file);
-      statusEl.textContent = file.name;
+      if (!file.name.toLowerCase().endsWith('.glb')) {
+        showError('.glb ファイルを選択してください。');
+        return;
+      }
+
+      if (currentObjectUrl) {
+        URL.revokeObjectURL(currentObjectUrl);
+      }
+
+      currentObjectUrl = URL.createObjectURL(file);
+      fileNameEl.textContent = file.name;
 
       loader.load(
-        currentUrl,
+        currentObjectUrl,
         (gltf) => {
           if (currentModel) {
             scene.remove(currentModel);
-            disposeModel(currentModel);
+            disposeObject(currentModel);
+            currentModel = null;
           }
+          mixer = null;
+
           currentModel = gltf.scene;
           scene.add(currentModel);
-          fitCamera(currentModel);
+          setupTreadMeshes(currentModel);
+          fitCameraToObject(currentModel);
+
+          if (gltf.animations && gltf.animations.length > 0) {
+            mixer = new THREE.AnimationMixer(currentModel);
+            const action = mixer.clipAction(gltf.animations[0]);
+            action.play();
+          }
         },
         undefined,
-        () => {
-          statusEl.textContent = '読み込み失敗';
+        (err) => {
+          console.error(err);
+          showError('GLBファイルの読み込みに失敗しました。');
         }
       );
+    }
+
+    toggleTreadBtn.addEventListener('click', () => {
+      treadPlaying = !treadPlaying;
+      toggleTreadBtn.textContent = treadPlaying ? '履帯: 再生中' : '履帯: 一時停止';
+    });
+
+    reverseTreadBtn.addEventListener('click', () => {
+      treadDirection *= -1;
+      reverseTreadBtn.textContent = treadDirection === 1 ? '逆転' : '正転中';
+    });
+
+    speedRange.addEventListener('input', (e) => {
+      treadSpeed = parseFloat(e.target.value);
+      updateSpeedLabel();
+    });
+
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      loadGlbFile(file);
+    });
+
+    // ドラッグ＆ドロップ対応
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.add('active');
+    });
+
+    window.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget === null) {
+        dropOverlay.classList.remove('active');
+      }
+    });
+
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.remove('active');
+      const file = e.dataTransfer?.files?.[0];
+      loadGlbFile(file);
     });
 
     window.addEventListener('resize', () => {
-      camera.aspect = wrap.clientWidth / wrap.clientHeight;
+      camera.aspect = container.clientWidth / container.clientHeight;
       camera.updateProjectionMatrix();
-      renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+      renderer.setSize(container.clientWidth, container.clientHeight);
     });
 
-    function loop() {
-      requestAnimationFrame(loop);
+    updateSpeedLabel();
+    updateTreadStatus();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = Math.min(clock.getDelta(), 0.1);
+      if (mixer) {
+        mixer.update(delta);
+      }
+      updateTreads(delta);
       controls.update();
       renderer.render(scene, camera);
     }
 
-    loop();
+    animate();
   </script>
 </body>
 </html>
