@@ -1,1214 +1,497 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>CAT 7495 &amp; Open-Pit Haulers // 3D Open-Pit Mine</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
-  html, body {
-    width: 100%; height: 100%; overflow: hidden;
-    background: #141920; color: #f4f0e8;
-    font-family: 'Segoe UI', 'Hiragino Kaku Gothic ProN', 'Meiryo', system-ui, sans-serif;
-  }
-  #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GLB ビューア（アーム・バケット操作対応）</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
 
-  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
-  #crosshair {
-    position: absolute; left: 50%; top: 50%;
-    width: 6px; height: 6px; margin: -3px 0 0 -3px;
-    border-radius: 50%; background: rgba(255, 226, 120, 0.78);
-    box-shadow: 0 0 6px rgba(0, 0, 0, 0.7);
-  }
-  #top-bar {
-    position: absolute; top: 16px; left: 18px; right: 18px;
-    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
-  }
-  .panel {
-    background: rgba(16, 18, 22, 0.72);
-    border: 1px solid rgba(255, 204, 72, 0.24);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border-radius: 8px;
-    padding: 10px 14px;
-    font-size: 12px; line-height: 1.55;
-  }
-  .title-badge { font-weight: 700; font-size: 13px; color: #ffcd38; letter-spacing: 0.06em; }
-  .sub-info { color: #cbc6bc; font-size: 11px; font-family: monospace; }
-  .controls-hint { text-align: right; color: #e2ddd2; font-size: 11px; }
-  .key {
-    display: inline-block; padding: 1px 5px; margin: 0 1px;
-    background: rgba(255, 205, 56, 0.14);
-    border: 1px solid rgba(255, 205, 56, 0.35);
-    border-radius: 4px; font-family: monospace; font-size: 10.5px; color: #ffe07d;
-  }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", sans-serif;
+      background: #14161a;
+      color: #f1f5f9;
+    }
 
-  #prompt-msg {
-    position: absolute; left: 50%; bottom: 24%; transform: translateX(-50%);
-    background: rgba(16, 18, 22, 0.86);
-    border: 1px solid rgba(255, 205, 56, 0.42);
-    color: #ffe89c; padding: 7px 14px; border-radius: 999px;
-    font-size: 12px; opacity: 0; transition: opacity 0.2s ease;
-    white-space: nowrap;
-  }
-  #prompt-msg.visible { opacity: 1; }
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
 
-  #overlay {
-    position: fixed; inset: 0; z-index: 20;
-    display: flex; align-items: center; justify-content: center;
-    background: radial-gradient(circle at center, rgba(24, 30, 38, 0.62) 0%, rgba(8, 10, 14, 0.88) 100%);
-    backdrop-filter: blur(5px);
-    transition: opacity 0.35s ease;
-  }
-  #overlay.hidden { opacity: 0; pointer-events: none; }
-  .card {
-    max-width: 500px; width: 92%;
-    background: rgba(18, 20, 25, 0.94);
-    border: 1px solid rgba(255, 205, 56, 0.3);
-    border-radius: 14px; padding: 26px 28px;
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.8);
-  }
-  .card h1 { font-size: 20px; color: #ffcd38; margin-bottom: 8px; }
-  .card p { font-size: 13px; color: #d4cfc4; line-height: 1.65; margin-bottom: 16px; }
-  .spec-list {
-    list-style: none; font-size: 12px; color: #e8e3d8;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    padding: 12px 0; margin-bottom: 18px;
-  }
-  .spec-list li { margin: 6px 0; }
-  .spec-list strong { color: #ffcd38; }
-  #start-btn {
-    width: 100%; padding: 12px 18px;
-    font-size: 14px; font-weight: 700; letter-spacing: 0.05em;
-    color: #161309; background: linear-gradient(135deg, #ffd84d, #e59e19);
-    border: none; border-radius: 8px; cursor: pointer;
-  }
-  #start-btn:hover { filter: brightness(1.06); }
+    .toolbar {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      background: rgba(24, 27, 34, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 10px 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
 
-  #touch-ui { display: none; position: fixed; inset: 0; z-index: 15; pointer-events: none; }
-  @media (pointer: coarse) {
-    #touch-ui { display: block; }
-    .controls-hint { display: none; }
-  }
-  #joy-zone {
-    position: absolute; left: 22px; bottom: 24px;
-    width: 124px; height: 124px; border-radius: 50%;
-    background: rgba(255, 210, 80, 0.12);
-    border: 1px solid rgba(255, 210, 80, 0.34);
-    pointer-events: auto; touch-action: none;
-  }
-  #joy-knob {
-    position: absolute; left: 42px; top: 42px;
-    width: 40px; height: 40px; border-radius: 50%;
-    background: rgba(255, 205, 56, 0.55);
-    border: 1px solid rgba(255, 240, 175, 0.85);
-  }
-  #look-zone {
-    position: absolute; right: 0; top: 0; width: 58%; height: 100%;
-    pointer-events: auto; touch-action: none;
-  }
-  #action-btns {
-    position: absolute; right: 20px; bottom: 26px;
-    display: flex; flex-direction: column; gap: 10px;
-    pointer-events: auto;
-  }
-  .t-btn {
-    padding: 10px 14px; border-radius: 8px;
-    background: rgba(18, 20, 25, 0.84);
-    border: 1px solid rgba(255, 205, 56, 0.4);
-    color: #ffe285; font-size: 12px; font-weight: 600;
-  }
-</style>
+    .file-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #3b82f6;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
 
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
-  }
-}
-</script>
+    .file-label:hover {
+      background: #2563eb;
+    }
+
+    #glb-input {
+      display: none;
+    }
+
+    .file-name {
+      font-size: 13px;
+      color: #cbd5e1;
+      max-width: 240px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status-panel {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 10;
+      background: rgba(24, 27, 34, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 12px;
+      line-height: 1.6;
+      color: #e2e8f0;
+      min-width: 250px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .status-panel .ok {
+      color: #4ade80;
+    }
+
+    .status-panel .warn {
+      color: #f87171;
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      font-size: 12px;
+      color: #cbd5e1;
+      background: rgba(24, 27, 34, 0.82);
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .drop-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(59, 130, 246, 0.2);
+      border: 3px dashed #60a5fa;
+      font-size: 20px;
+      font-weight: 700;
+      color: #eff6ff;
+      pointer-events: none;
+    }
+
+    .drop-overlay.active {
+      display: flex;
+    }
+
+    .error-msg {
+      position: fixed;
+      top: 76px;
+      left: 16px;
+      z-index: 15;
+      background: rgba(185, 28, 28, 0.92);
+      color: #fff;
+      font-size: 13px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      display: none;
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
 </head>
 <body>
-<div id="canvas-container"></div>
-
-<div id="hud">
-  <div id="top-bar">
-    <div class="panel">
-      <div class="title-badge" id="zone-badge">RIM VIEWPOINT // 露天掘り展望台</div>
-      <div class="sub-info" id="telemetry">ELEV:+18.0m | X:0.0 Z:46.0 | -- FPS</div>
-    </div>
-    <div class="panel controls-hint">
-      <div><span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> / <span class="key">矢印</span> 移動 &nbsp;|&nbsp; <span class="key">Shift</span> 駆足</div>
-      <div><span class="key">ドラッグ</span> または <span class="key">クリック</span> 視点回転</div>
-      <div><span class="key">R</span> 展望台へ戻る &nbsp;|&nbsp; <span class="key">H</span> 稼働アニメ切替</div>
-    </div>
+  <div class="toolbar">
+    <label class="file-label" for="glb-input">GLBファイルを選択</label>
+    <input type="file" id="glb-input" accept=".glb,model/gltf-binary" />
+    <span class="file-name" id="file-name">ファイル未選択</span>
   </div>
-  <div id="crosshair"></div>
-  <div id="prompt-msg"></div>
-</div>
 
-<div id="touch-ui">
-  <div id="joy-zone"><div id="joy-knob"></div></div>
-  <div id="look-zone"></div>
-  <div id="action-btns">
-    <button class="t-btn" id="btn-anim">稼働切替 (H)</button>
-    <button class="t-btn" id="btn-reset">展望台へ (R)</button>
+  <div class="status-panel" id="status-panel">
+    <div><strong>操作キー（長押し対応）</strong></div>
+    <div>R / F : メインアーム1 (-20° 〜 50°)</div>
+    <div>T / G : 第2グループ (-113° 〜 27°)</div>
+    <div>Y / H : バケット (-53° 〜 93°)</div>
+    <hr style="border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 6px 0;" />
+    <div id="part-status">モデル未読み込み</div>
   </div>
-</div>
 
-<div id="overlay">
-  <div class="card">
-    <h1>OPEN-PIT MINE // CAT 7495 &amp; HAULERS</h1>
-    <p>手掘りではなく、段差（ベンチ）と螺旋ランプ道を備えた本格露天掘り鉱山。CAT 7495 電気式マイニングショベルと超大型ダンプトラックが稼働する現場を地上・スロープ・ピット底まで自由に歩けます。</p>
-    <ul class="spec-list">
-      <li><strong>CAT 7495 電気ショベル:</strong> 履帯（クローラ）、旋回上部、ブーム・ディッパーハンドル、バケット開閉と実作業に近い旋回・掘削モーション</li>
-      <li><strong>超大型マイニングダンプ（CAT 797F級イエロー）:</strong> 巨大タイヤ、ラジエーターグリル、運転デッキ、ベッセル積載＆ランプ道走行・ダンプアップ</li>
-      <li><strong>段丘ベンチ＆ランプ道路:</strong> 露天掘りの階段状ベンチとつづら折りランプを統一高さ関数で構築し、坂道も滑らかに歩行可能</li>
-    </ul>
-    <button id="start-btn">露天掘り現場へ降りる</button>
-  </div>
-</div>
+  <div class="error-msg" id="error-msg"></div>
+  <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
+  <div id="canvas-container"></div>
+  <div class="hint">R/F: メインアーム1 | T/G: 2番目 | Y/H: バケット | 左ドラッグ: 回転 / 右ドラッグ: 平行移動 / ホイール: ズーム</div>
 
-<script type="module">
-import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-// ============================================================================
-// 1. 決定論的乱数・ノイズ・手続き型テクスチャ（鉱山イエロー・チャコール鋼・岩盤）
-// ============================================================================
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function() {
-    a |= 0; a = (a + 0x6D2B79F5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+    const container = document.getElementById('canvas-container');
+    const fileInput = document.getElementById('glb-input');
+    const fileNameEl = document.getElementById('file-name');
+    const errorMsgEl = document.getElementById('error-msg');
+    const dropOverlay = document.getElementById('drop-overlay');
+    const partStatusEl = document.getElementById('part-status');
 
-function hash2(x, y, seed = 1337) {
-  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 1442695041);
-  n = (n ^ (n >>> 13)) >>> 0;
-  n = Math.imul(n, 1274126177) >>> 0;
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-}
-
-function valueNoise2D(x, y, period, seed) {
-  const xi = Math.floor(x), yi = Math.floor(y);
-  const xf = x - xi, yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf);
-  const v = yf * yf * (3 - 2 * yf);
-  const wrap = (k) => ((k % period) + period) % period;
-  const x0 = wrap(xi), x1 = wrap(xi + 1);
-  const y0 = wrap(yi), y1 = wrap(yi + 1);
-  const a = hash2(x0, y0, seed);
-  const b = hash2(x1, y0, seed);
-  const c = hash2(x0, y1, seed);
-  const d = hash2(x1, y1, seed);
-  return (a + (b - a) * u) + ((c - a) + (d - b - c + a) * u) * v;
-}
-
-function fbmTileable(u, v, baseFreq, octaves, seed) {
-  let sum = 0, amp = 0.5, norm = 0, freq = baseFreq;
-  for (let i = 0; i < octaves; i++) {
-    sum += amp * valueNoise2D(u * freq, v * freq, freq, seed + i * 97);
-    norm += amp;
-    amp *= 0.5;
-    freq *= 2;
-  }
-  return sum / norm;
-}
-
-function heightToNormalCanvas(heightData, size, strength) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const img = ctx.createImageData(size, size);
-  const d = img.data;
-  const idx = (x, y) => (((y % size) + size) % size) * size + (((x % size) + size) % size);
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const hL = heightData[idx(x - 1, y)];
-      const hR = heightData[idx(x + 1, y)];
-      const hD = heightData[idx(x, y - 1)];
-      const hU = heightData[idx(x, y + 1)];
-      const nx = (hL - hR) * strength;
-      const ny = (hD - hU) * strength;
-      const nz = 1.0;
-      const len = Math.hypot(nx, ny, nz);
-      const p = (y * size + x) * 4;
-      d[p]     = Math.round(((nx / len) * 0.5 + 0.5) * 255);
-      d[p + 1] = Math.round(((ny / len) * 0.5 + 0.5) * 255);
-      d[p + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
-      d[p + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  return tex;
-}
-
-function createSteelTextures() {
-  const size = 256;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d');
-  const img = ctx.createImageData(size, size);
-  const heights = new Float32Array(size * size);
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const u = x / size, v = y / size;
-      const n = fbmTileable(u, v, 8, 3, 7001);
-      const scratch = valueNoise2D(u * 28, v * 8, 28, 8009);
-      const h = n * 0.65 + scratch * 0.35;
-      heights[y * size + x] = h;
-      const shade = Math.round(62 + h * 36);
-      const p = (y * size + x) * 4;
-      img.data[p] = shade;
-      img.data[p + 1] = shade + 2;
-      img.data[p + 2] = shade + 6;
-      img.data[p + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const normalMap = heightToNormalCanvas(heights, size, 1.4);
-  return { map, normalMap };
-}
-
-function createTireTextures() {
-  const size = 256;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d');
-  const img = ctx.createImageData(size, size);
-  const heights = new Float32Array(size * size);
-
-  for (let y = 0; y < size; y++) {
-    const v = y / size;
-    const lug = Math.sin(v * Math.PI * 24.0) > 0.0 ? 1.0 : 0.25;
-    for (let x = 0; x < size; x++) {
-      const u = x / size;
-      const rib = (u > 0.14 && u < 0.86) ? lug : 0.45;
-      const dust = fbmTileable(u, v, 6, 2, 9103);
-      heights[y * size + x] = rib * 0.8 + dust * 0.2;
-      const p = (y * size + x) * 4;
-      // 鉱山ダンプのタイヤは土埃・砂塵が付着したダークラバー＋黄土色
-      img.data[p]     = Math.round(36 + rib * 22 + dust * 58);
-      img.data[p + 1] = Math.round(35 + rib * 20 + dust * 50);
-      img.data[p + 2] = Math.round(34 + rib * 18 + dust * 38);
-      img.data[p + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const normalMap = heightToNormalCanvas(heights, size, 2.5);
-  return { map, normalMap };
-}
-
-// ============================================================================
-// 2. 露天掘り地形（段差ベンチ・螺旋ランプ道・ピット底）の統一高さ関数
-// ============================================================================
-// ピット中心 (0, -18)、最深部 y = 0.0、外周リム y = 18.0 前後
-// 段差ベンチ（y = 0, 6, 12, 18）と、ピット底からリムへつながる螺旋/ジグザグのランプ道路を形成
-const PIT_CX = 0.0;
-const PIT_CZ = -18.0;
-
-function getOpenPitHeight(x, z) {
-  const dx = x - PIT_CX;
-  const dz = z - PIT_CZ;
-  const r = Math.hypot(dx, dz);
-
-  // 1) 基本の露天掘りボウル＆ベンチ段差（半径 12m で y=0、半径 44m で y=18）
-  const normR = Math.max(0.0, Math.min(1.0, (r - 12.0) / 32.0));
-  const smoothR = normR * normR * (3.0 - 2.0 * normR);
-  let h = smoothR * 18.0;
-
-  // ベンチ段差（半径16m, 25m, 34m 付近で段を作る）
-  const bench1 = Math.tanh((r - 16.0) * 0.65) * 1.1;
-  const bench2 = Math.tanh((r - 25.5) * 0.65) * 1.15;
-  const bench3 = Math.tanh((r - 34.5) * 0.65) * 1.05;
-  if (r > 12.5 && r < 40.0) {
-    h += (bench1 + bench2 + bench3) * 0.45;
-  }
-
-  // 外側の山稜（r > 42）はさらに起伏のある鉱山丘陵へ
-  if (r > 42.0) {
-    const outer = (r - 42.0) * 0.32;
-    h += outer + Math.sin(x * 0.06) * Math.cos(z * 0.06) * 3.2;
-  }
-
-  // 自然な岩盤の微起伏（ピット底・ランプ道はなめらかに）
-  const micro = (Math.sin(x * 0.14 + 0.5) * Math.cos(z * 0.13 - 0.3) * 0.55) * Math.min(1.0, Math.max(0.0, (r - 10.0) / 14.0));
-  h += micro;
-
-  // 2) 露天掘りランプ道路（ピット底 r=11, y=0.2 から東〜南〜展望台側へ上る幅約8.5mの運搬路）
-  // 角度 theta = atan2(dz, dx) を使って r=11..42 を y=0.2..16.5 まで連続スロープで結ぶ
-  const angle = Math.atan2(dz, dx); // -PI .. PI
-  // ランプ中心線: r(theta) を角度に応じて 11m -> 42m に広げる
-  const angNorm = ((angle + Math.PI * 1.5) % (Math.PI * 2.0)) / (Math.PI * 2.0); // 0..1
-  const rampTargetR = 11.0 + angNorm * 31.0;
-  const distToRamp = Math.abs(r - rampTargetR);
-  const rampHalfWidth = 4.6;
-  if (distToRamp < rampHalfWidth + 2.5 && r >= 10.0 && r <= 43.0) {
-    const tW = Math.max(0.0, Math.min(1.0, (distToRamp - rampHalfWidth) / 2.5));
-    const blend = tW * tW * (3.0 - 2.0 * tW);
-    const rampY = 0.2 + angNorm * 16.0;
-    h = rampY * (1.0 - blend) + h * blend;
-  }
-
-  // 3) スタート地点の展望台・アプローチエリア（x ∈ [-10, 10], z ∈ [34, 52]）を y = 16.5 前後に整地
-  const viewDx = Math.max(0.0, Math.abs(x) - 6.0);
-  const viewDz = z < 36.0 ? (36.0 - z) : (z > 50.0 ? (z - 50.0) : 0.0);
-  const viewDist = Math.hypot(viewDx, viewDz);
-  if (viewDist < 10.0) {
-    const b = viewDist / 10.0;
-    const sm = b * b * (3.0 - 2.0 * b);
-    const padY = 16.5;
-    h = padY * (1.0 - sm) + h * sm;
-  }
-
-  return h;
-}
-
-// ============================================================================
-// 3. 露天掘り岩盤・ベンチ層理シェーダー（太陽光・影感・採掘ベンチの層理）
-// ============================================================================
-const SKY_TOP = new THREE.Color(0x4c79ad);
-const SKY_HORIZON = new THREE.Color(0xc8d6e3);
-const SUN_DIR = new THREE.Vector3(0.55, 0.68, 0.48).normalize();
-const FOG_COLOR = new THREE.Color(0xb8c8d6);
-
-const sharedUniforms = {
-  uTime: { value: 0 },
-  uCamPos: { value: new THREE.Vector3(0, 18.2, 45) },
-  uSunDir: { value: SUN_DIR.clone() },
-  uFogColor: { value: FOG_COLOR.clone() },
-  uFogDensity: { value: 0.0085 },
-};
-
-function createOpenPitTerrainMaterial() {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: sharedUniforms.uTime,
-      uCamPos: sharedUniforms.uCamPos,
-      uSunDir: sharedUniforms.uSunDir,
-      uFogColor: sharedUniforms.uFogColor,
-      uFogDensity: sharedUniforms.uFogDensity,
-    },
-    vertexShader: /* glsl */`
-      varying vec3 vWorldPos;
-      varying vec3 vWorldNormal;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
-        vWorldNormal = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * wp;
+    // 各操作対象のX軸回転角度制限（度）と回転速度（度/秒）
+    // ※「メインアーム1」は -20° 〜 50° の範囲で制限
+    const PART_CONFIGS = [
+      {
+        id: 'mainArm1',
+        label: 'メインアーム1',
+        names: ['メインアーム1'],
+        incKeys: ['KeyR'],
+        decKeys: ['KeyF'],
+        minDeg: -20,
+        maxDeg: 50,
+        speedDegPerSec: 45,
+        object: null
+      },
+      {
+        id: 'secondPart',
+        label: '2番目グループ',
+        // GLB側のグループ名に合わせて必要なら追加・変更してください
+        names: ['サブアーム1', 'アーム2', 'ブーム', 'スティック', 'ディッパー'],
+        incKeys: ['KeyT'],
+        decKeys: ['KeyG'],
+        minDeg: -113,
+        maxDeg: 27,
+        speedDegPerSec: 45,
+        object: null
+      },
+      {
+        id: 'bucket',
+        label: 'バケット',
+        names: ['バケット'],
+        incKeys: ['KeyY'],
+        decKeys: ['KeyH'],
+        minDeg: -53,
+        maxDeg: 93,
+        speedDegPerSec: 45,
+        object: null
       }
-    `,
-    fragmentShader: /* glsl */`
-      precision highp float;
-      varying vec3 vWorldPos;
-      varying vec3 vWorldNormal;
+    ];
 
-      uniform float uTime;
-      uniform vec3 uCamPos;
-      uniform vec3 uSunDir;
-      uniform vec3 uFogColor;
-      uniform float uFogDensity;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x14161a);
 
-      float hash31(vec3 p) {
-        p = fract(p * 0.1031);
-        p += dot(p, p.yzx + 33.33);
-        return fract((p.x + p.y) * p.z);
-      }
+    const camera = new THREE.PerspectiveCamera(
+      45,
+      container.clientWidth / container.clientHeight,
+      0.01,
+      1000
+    );
+    camera.position.set(2, 2, 3);
 
-      float noise3(vec3 x) {
-        vec3 i = floor(x);
-        vec3 f = fract(x);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
-              mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
-          mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
-              mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
-          f.z
-        );
-      }
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
+    container.appendChild(renderer.domElement);
 
-      float fbm3(vec3 p) {
-        float v = 0.0;
-        float a = 0.5;
-        for (int i = 0; i < 4; i++) {
-          v += a * noise3(p);
-          p = p * 2.05 + vec3(9.2, 5.4, 7.1);
-          a *= 0.5;
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    dirLight.position.set(5, 8, 5);
+    scene.add(dirLight);
+
+    const gridHelper = new THREE.GridHelper(10, 10, 0x334155, 0x1e293b);
+    scene.add(gridHelper);
+
+    const loader = new GLTFLoader();
+    let currentModel = null;
+    let currentObjectUrl = null;
+    let mixer = null;
+    const clock = new THREE.Clock();
+    const pressedKeys = new Set();
+
+    function degToRad(deg) {
+      return THREE.MathUtils.degToRad(deg);
+    }
+
+    function radToDeg(rad) {
+      return THREE.MathUtils.radToDeg(rad);
+    }
+
+    function showError(message) {
+      errorMsgEl.textContent = message;
+      errorMsgEl.style.display = 'block';
+    }
+
+    function clearError() {
+      errorMsgEl.style.display = 'none';
+      errorMsgEl.textContent = '';
+    }
+
+    function updateStatusPanel() {
+      const lines = PART_CONFIGS.map((cfg) => {
+        if (!cfg.object) {
+          return `<span class="warn">× ${cfg.label}: 未検出</span>`;
         }
-        return v;
-      }
-
-      void main() {
-        vec3 p = vWorldPos;
-        vec3 baseN = normalize(vWorldNormal);
-
-        float nMacro = fbm3(p * 0.18);
-        float nMed   = fbm3(p * 1.1);
-        float nFine  = noise3(p * 6.5);
-
-        // ベンチ切羽（傾斜した岩壁面）の層理
-        float strata = sin(p.y * 2.8 + nMacro * 2.5) * 0.5 + 0.5;
-        float slopeAmt = 1.0 - clamp(baseN.y, 0.0, 1.0);
-
-        // 微細な法線摂動
-        float eps = 0.08;
-        float h0 = nMed * 0.6 + nFine * 0.4;
-        float hx = fbm3((p + vec3(eps, 0.0, 0.0)) * 1.1) * 0.6 + noise3((p + vec3(eps, 0.0, 0.0)) * 6.5) * 0.4;
-        float hy = fbm3((p + vec3(0.0, eps, 0.0)) * 1.1) * 0.6 + noise3((p + vec3(0.0, eps, 0.0)) * 6.5) * 0.4;
-        float hz = fbm3((p + vec3(0.0, 0.0, eps)) * 1.1) * 0.6 + noise3((p + vec3(0.0, 0.0, eps)) * 6.5) * 0.4;
-        vec3 grad = vec3(hx - h0, hy - h0, hz - h0) / eps;
-        vec3 N = normalize(baseN - (grad - baseN * dot(grad, baseN)) * (0.05 + slopeAmt * 0.08));
-
-        // 岩盤色（採掘切羽の赤茶・灰褐・暗岩）と表土・砂利
-        vec3 pitRockDark = vec3(0.14, 0.125, 0.11);
-        vec3 pitRockOre  = vec3(0.28, 0.21, 0.15);
-        vec3 gravelRoad  = vec3(0.32, 0.28, 0.22);
-        vec3 topGrass    = mix(vec3(0.16, 0.23, 0.11), vec3(0.22, 0.20, 0.14), smoothstep(0.4, 0.75, nMacro));
-
-        vec3 rockCol = mix(pitRockDark, pitRockOre, strata * 0.45 + nMacro * 0.55);
-        rockCol = mix(rockCol, gravelRoad, smoothstep(0.35, 0.7, baseN.y) * 0.55);
-
-        // 上部リムや外周は草土・岩の混在
-        float rimBlend = smoothstep(10.0, 18.0, p.y) * smoothstep(0.55, 0.88, baseN.y);
-        vec3 albedo = mix(rockCol, topGrass, rimBlend * 0.72);
-        albedo *= mix(0.84, 1.14, nFine);
-
-        // 太陽光＆空の半球環境光
-        vec3 L = normalize(uSunDir);
-        float NdotL = max(dot(N, L), 0.0);
-        // ピット底側はわずかに環境光を落として深みを出す
-        float pitDepthShade = mix(0.72, 1.0, clamp(p.y / 14.0, 0.0, 1.0));
-
-        vec3 skyHemi = mix(vec3(0.24, 0.22, 0.19), vec3(0.52, 0.60, 0.70), clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
-        vec3 ambient = albedo * skyHemi * pitDepthShade;
-        vec3 directSun = albedo * NdotL * vec3(1.0, 0.95, 0.85) * 1.45 * pitDepthShade;
-
-        vec3 V = normalize(uCamPos - p);
-        vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.08 * NdotL;
-
-        vec3 color = ambient + directSun + vec3(1.0, 0.95, 0.85) * spec;
-
-        float distCam = length(uCamPos - p);
-        float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * distCam * distCam);
-        color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
-
-        gl_FragColor = vec4(color, 1.0);
-      }
-    `
-  });
-}
-
-function createSkyMaterial() {
-  return new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    uniforms: {
-      uTopColor: { value: SKY_TOP.clone() },
-      uHorizonColor: { value: SKY_HORIZON.clone() },
-      uSunDir: { value: SUN_DIR.clone() },
-    },
-    vertexShader: /* glsl */`
-      varying vec3 vDir;
-      void main() {
-        vDir = normalize(position);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */`
-      precision highp float;
-      varying vec3 vDir;
-      uniform vec3 uTopColor;
-      uniform vec3 uHorizonColor;
-      uniform vec3 uSunDir;
-      void main() {
-        float h = clamp(vDir.y, 0.0, 1.0);
-        vec3 col = mix(uHorizonColor, uTopColor, pow(h, 0.65));
-        float sun = max(dot(normalize(vDir), normalize(uSunDir)), 0.0);
-        col += vec3(1.0, 0.93, 0.76) * pow(sun, 72.0) * 0.9;
-        col += vec3(1.0, 0.88, 0.66) * pow(sun, 12.0) * 0.15;
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `
-  });
-}
-
-// ============================================================================
-// 4. シーン・カメラ・レンダラー初期化
-// ============================================================================
-const container = document.getElementById('canvas-container');
-const scene = new THREE.Scene();
-scene.background = FOG_COLOR.clone();
-scene.fog = new THREE.FogExp2(FOG_COLOR.getHex(), 0.0085);
-
-const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 240);
-camera.rotation.order = 'YXZ';
-
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
-container.appendChild(renderer.domElement);
-
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.12,
-  0.45,
-  0.9
-);
-composer.addPass(bloomPass);
-
-// 太陽光＆環境光（Three.js 標準マテリアルの重機・構造物用）
-const sunLight = new THREE.DirectionalLight(0xfff3dc, 2.4);
-sunLight.position.copy(SUN_DIR).multiplyScalar(60);
-scene.add(sunLight);
-
-const hemiLight = new THREE.HemisphereLight(0xb8d0ea, 0x5c4d3c, 1.15);
-scene.add(hemiLight);
-
-const skyDome = new THREE.Mesh(new THREE.SphereGeometry(190, 32, 24), createSkyMaterial());
-scene.add(skyDome);
-
-// ============================================================================
-// 5. 露天掘り地形・展望台・砕石山・CAT 7495 電気ショベル・超大型ダンプ構築
-// ============================================================================
-const steelTex = createSteelTextures();
-const tireTex = createTireTextures();
-
-const catYellowMat = new THREE.MeshStandardMaterial({
-  color: 0xf5b800,
-  roughness: 0.42,
-  metalness: 0.25,
-});
-
-const darkSteelMat = new THREE.MeshStandardMaterial({
-  color: 0x26292e,
-  map: steelTex.map,
-  normalMap: steelTex.normalMap,
-  normalScale: new THREE.Vector2(0.8, 0.8),
-  roughness: 0.58,
-  metalness: 0.72,
-});
-
-const cabGlassMat = new THREE.MeshStandardMaterial({
-  color: 0x1d2d3a,
-  roughness: 0.12,
-  metalness: 0.85,
-});
-
-const tireMat = new THREE.MeshStandardMaterial({
-  map: tireTex.map,
-  normalMap: tireTex.normalMap,
-  normalScale: new THREE.Vector2(1.4, 1.4),
-  roughness: 0.85,
-  metalness: 0.08,
-});
-
-const orePileMat = new THREE.MeshStandardMaterial({
-  color: 0x6b533b,
-  roughness: 0.92,
-  metalness: 0.05,
-});
-
-const safetyRailMat = new THREE.MeshStandardMaterial({
-  color: 0xd99b16,
-  roughness: 0.55,
-  metalness: 0.35,
-});
-
-// 露天掘り地形メッシュ
-function buildPitTerrain() {
-  const geo = new THREE.PlaneGeometry(240, 240, 160, 160);
-  geo.rotateX(-Math.PI * 0.5);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    pos.setY(i, getOpenPitHeight(x, z));
-  }
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, createOpenPitTerrainMaterial());
-  scene.add(mesh);
-}
-buildPitTerrain();
-
-// 展望台の手すり（スタート地点の安全柵・中央は開けて眺望を確保）
-function buildLookoutRails() {
-  const baseY = getOpenPitHeight(0, 44.0);
-  const g = new THREE.Group();
-  g.position.set(0, baseY, 44.0);
-
-  const postGeo = new THREE.BoxGeometry(0.12, 1.05, 0.12);
-  const railGeo = new THREE.BoxGeometry(3.4, 0.08, 0.08);
-
-  for (const side of [-1, 1]) {
-    const railGroup = new THREE.Group();
-    railGroup.position.set(side * 4.2, 0, -2.5);
-    for (const px of [-1.6, 0, 1.6]) {
-      const post = new THREE.Mesh(postGeo, safetyRailMat);
-      post.position.set(px, 0.525, 0);
-      railGroup.add(post);
+        const currentDeg = radToDeg(cfg.object.rotation.x).toFixed(1);
+        return `<span class="ok">● ${cfg.object.name || cfg.label}</span>: X=${currentDeg}° [${cfg.minDeg}°〜${cfg.maxDeg}°]`;
+      });
+      partStatusEl.innerHTML = lines.join('<br />');
     }
-    const topBar = new THREE.Mesh(railGeo, safetyRailMat);
-    topBar.position.set(0, 0.96, 0);
-    const midBar = new THREE.Mesh(railGeo, safetyRailMat);
-    midBar.position.set(0, 0.52, 0);
-    railGroup.add(topBar, midBar);
-    g.add(railGroup);
-  }
-  scene.add(g);
-}
-buildLookoutRails();
 
-// 掘削対象となる砕石・鉱石の山（CAT 7495 の目の前・ピット底）
-function buildOreStockpiles() {
-  const rng = mulberry32(749501);
-  const pileCenters = [
-    { x: -3.5, z: -21.5, scale: 1.35 },
-    { x: 2.5,  z: -22.5, scale: 1.15 },
-    { x: -1.0, z: -13.5, scale: 0.95 },
-  ];
+    function findTargetObject(root, candidateNames) {
+      for (const targetName of candidateNames) {
+        let found = null;
+        root.traverse((obj) => {
+          if (!found && obj.name === targetName) {
+            found = obj;
+          }
+        });
+        if (found) return found;
+      }
+      return null;
+    }
 
-  for (const pc of pileCenters) {
-    const baseY = getOpenPitHeight(pc.x, pc.z);
-    const cluster = new THREE.Group();
-    cluster.position.set(pc.x, baseY, pc.z);
+    function bindPartsAndClampInitialAngles(root) {
+      for (const cfg of PART_CONFIGS) {
+        const obj = findTargetObject(root, cfg.names);
+        cfg.object = obj;
+        if (obj) {
+          const currentDeg = radToDeg(obj.rotation.x);
+          const clampedDeg = THREE.MathUtils.clamp(currentDeg, cfg.minDeg, cfg.maxDeg);
+          obj.rotation.x = degToRad(clampedDeg);
+        }
+      }
+      updateStatusPanel();
+    }
 
-    for (let i = 0; i < 22; i++) {
-      const r = (0.35 + rng() * 0.95) * pc.scale;
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), orePileMat);
-      const ang = rng() * Math.PI * 2;
-      const dist = rng() * 2.6 * pc.scale;
-      rock.position.set(
-        Math.cos(ang) * dist,
-        r * 0.45 + (1.0 - Math.min(1, dist / (2.8 * pc.scale))) * 0.9 * pc.scale,
-        Math.sin(ang) * dist
+    function fitCameraToObject(object) {
+      const box = new THREE.Box3().setFromObject(object);
+      if (box.isEmpty()) return;
+
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+
+      const maxDim = Math.max(size.x, size.y, size.z);
+      const fov = camera.fov * (Math.PI / 180);
+      let cameraZ = Math.abs(maxDim / 2 / Math.tan(fov / 2)) * 1.6;
+      cameraZ = Math.max(cameraZ, 0.5);
+
+      camera.position.set(
+        center.x + cameraZ * 0.6,
+        center.y + cameraZ * 0.4,
+        center.z + cameraZ
       );
-      rock.scale.set(0.85 + rng() * 0.4, 0.65 + rng() * 0.45, 0.85 + rng() * 0.4);
-      rock.rotation.set(rng() * 3, rng() * 3, rng() * 3);
-      cluster.add(rock);
+      camera.near = Math.max(maxDim / 1000, 0.001);
+      camera.far = Math.max(maxDim * 100, 1000);
+      camera.updateProjectionMatrix();
+
+      controls.target.copy(center);
+      controls.update();
     }
-    scene.add(cluster);
-  }
-}
-buildOreStockpiles();
 
-// ----------------------------------------------------------------------------
-// 5A. CAT 7495 電気式マイニングショベル（超大型ローピング・ショベル）
-// ----------------------------------------------------------------------------
-function buildCat7495(x, z, rotY = 0) {
-  const groundY = getOpenPitHeight(x, z);
-  const root = new THREE.Group();
-  root.position.set(x, groundY, z);
-  root.rotation.y = rotY;
-
-  // 1) 巨大クローラ履帯ユニット（左右2本）
-  const trackFrameGeo = new THREE.BoxGeometry(1.35, 1.35, 7.6);
-  const rollerGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.45, 14);
-  rollerGeo.rotateZ(Math.PI * 0.5);
-
-  for (const side of [-1, 1]) {
-    const trackGroup = new THREE.Group();
-    trackGroup.position.set(side * 2.55, 0.68, 0);
-
-    const frame = new THREE.Mesh(trackFrameGeo, darkSteelMat);
-    trackGroup.add(frame);
-
-    for (const rz of [-3.1, -1.5, 0, 1.5, 3.1]) {
-      const roller = new THREE.Mesh(rollerGeo, darkSteelMat);
-      roller.position.set(0, -0.1, rz);
-      trackGroup.add(roller);
+    function disposeObject(root) {
+      root.traverse((child) => {
+        if (child.isMesh) {
+          child.geometry?.dispose();
+          if (Array.isArray(child.material)) {
+            child.material.forEach((mat) => mat?.dispose());
+          } else {
+            child.material?.dispose();
+          }
+        }
+      });
     }
-    root.add(trackGroup);
-  }
 
-  // 旋回リング台座
-  const slewRing = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.45, 0.55, 24), darkSteelMat);
-  slewRing.position.set(0, 1.55, 0);
-  root.add(slewRing);
+    function loadGlbFile(file) {
+      if (!file) return;
+      clearError();
 
-  // 2) 旋回上部（ハウス・カウンターウェイト・運転キャブ）
-  const upperHouse = new THREE.Group();
-  upperHouse.position.set(0, 1.85, 0);
-  root.add(upperHouse);
+      if (!file.name.toLowerCase().endsWith('.glb')) {
+        showError('.glb ファイルを選択してください。');
+        return;
+      }
 
-  // メイン機械室ボディ
-  const houseBody = new THREE.Mesh(new THREE.BoxGeometry(5.8, 3.1, 6.8), catYellowMat);
-  houseBody.position.set(0, 1.55, -0.4);
-  upperHouse.add(houseBody);
+      if (currentObjectUrl) {
+        URL.revokeObjectURL(currentObjectUrl);
+      }
 
-  // 後部カウンターウェイト（チャコール＆イエロー帯）
-  const cwMain = new THREE.Mesh(new THREE.BoxGeometry(6.0, 2.8, 2.1), darkSteelMat);
-  cwMain.position.set(0, 1.45, -4.3);
-  const cwStripe = new THREE.Mesh(new THREE.BoxGeometry(6.08, 0.45, 2.16), catYellowMat);
-  cwStripe.position.set(0, 2.45, -4.3);
-  upperHouse.add(cwMain, cwStripe);
+      currentObjectUrl = URL.createObjectURL(file);
+      fileNameEl.textContent = file.name;
 
-  // 屋根デッキ＆手すり
-  const roofDeck = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.16, 7.4), darkSteelMat);
-  roofDeck.position.set(0, 3.15, -0.5);
-  upperHouse.add(roofDeck);
+      loader.load(
+        currentObjectUrl,
+        (gltf) => {
+          if (currentModel) {
+            scene.remove(currentModel);
+            disposeObject(currentModel);
+            currentModel = null;
+          }
+          mixer = null;
 
-  // 前方左寄りの運転席キャブ（高い視界）
-  const cabGroup = new THREE.Group();
-  cabGroup.position.set(-2.35, 3.55, 2.1);
-  const cabBody = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.65, 1.85), catYellowMat);
-  cabBody.position.y = 0.82;
-  const cabWindow = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.85, 1.45), cabGlassMat);
-  cabWindow.position.set(0, 1.05, 0.15);
-  cabGroup.add(cabBody, cabWindow);
-  upperHouse.add(cabGroup);
+          currentModel = gltf.scene;
+          scene.add(currentModel);
+          bindPartsAndClampInitialAngles(currentModel);
+          fitCameraToObject(currentModel);
 
-  // 3) フロントブーム＆ガントリ（Aフレーム支柱＆ブーム構造）
-  const gantryPostGeo = new THREE.BoxGeometry(0.32, 4.2, 0.32);
-  for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(gantryPostGeo, darkSteelMat);
-    post.position.set(side * 1.9, 4.8, 1.2);
-    post.rotation.x = -0.25;
-    upperHouse.add(post);
-  }
-  const gantryTop = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.3, 0.35), darkSteelMat);
-  gantryTop.position.set(0, 6.7, 0.7);
-  upperHouse.add(gantryTop);
-
-  // ブーム組立体（上部ピボットから前方斜め上へ伸びる）
-  const boomGroup = new THREE.Group();
-  boomGroup.position.set(0, 2.6, 2.6);
-  boomGroup.rotation.x = 0.48;
-  upperHouse.add(boomGroup);
-
-  const boomBeamGeo = new THREE.BoxGeometry(0.45, 0.65, 7.6);
-  for (const side of [-1, 1]) {
-    const beam = new THREE.Mesh(boomBeamGeo, catYellowMat);
-    beam.position.set(side * 1.25, 0, 3.5);
-    boomGroup.add(beam);
-  }
-  const boomCross = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.55, 0.55), catYellowMat);
-  boomCross.position.set(0, 0, 6.8);
-  boomGroup.add(boomCross);
-
-  // 4) ディッパーハンドル＆巨大ショベルバケット（可動）
-  const dipperGroup = new THREE.Group();
-  dipperGroup.position.set(0, 0.0, 6.5);
-  dipperGroup.rotation.x = -0.35;
-  boomGroup.add(dipperGroup);
-
-  const handleShaft = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 5.2), darkSteelMat);
-  handleShaft.position.set(0, 0, 1.2);
-  dipperGroup.add(handleShaft);
-
-  const bucketGroup = new THREE.Group();
-  bucketGroup.position.set(0, -0.35, 3.6);
-  dipperGroup.add(bucketGroup);
-
-  const bucketBack = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.1, 0.35), catYellowMat);
-  bucketBack.position.set(0, -0.4, -0.4);
-  bucketBack.rotation.x = 0.25;
-  const bucketFloor = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.35, 2.3), darkSteelMat);
-  bucketFloor.position.set(0, -1.35, 0.65);
-  bucketGroup.add(bucketBack, bucketFloor);
-
-  for (const side of [-1, 1]) {
-    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.26, 2.1, 2.3), catYellowMat);
-    cheek.position.set(side * 1.52, -0.4, 0.65);
-    bucketGroup.add(cheek);
-  }
-
-  // バケット爪（掘削ティース）
-  const toothGeo = new THREE.ConeGeometry(0.14, 0.65, 6);
-  toothGeo.rotateX(Math.PI * 0.5);
-  for (let i = -2; i <= 2; i++) {
-    const tooth = new THREE.Mesh(toothGeo, darkSteelMat);
-    tooth.position.set(i * 0.62, -1.35, 1.95);
-    bucketGroup.add(tooth);
-  }
-
-  // 作業灯（前面）
-  const workLight = new THREE.PointLight(0xffe7a3, 4.0, 18, 1.6);
-  workLight.position.set(0, 5.2, 3.5);
-  upperHouse.add(workLight);
-
-  return { root, upperHouse, boomGroup, dipperGroup, bucketGroup };
-}
-
-const cat7495 = buildCat7495(-1.5, -18.5, 0.25);
-scene.add(cat7495.root);
-
-// ----------------------------------------------------------------------------
-// 5B. CAT 超大型マイニングダンプトラック（797F級イエロー・可動ベッセル）
-// ----------------------------------------------------------------------------
-function buildMegaHaulTruck(x, z, rotY = 0, loaded = true) {
-  const groundY = getOpenPitHeight(x, z);
-  const root = new THREE.Group();
-  root.position.set(x, groundY, z);
-  root.rotation.y = rotY;
-
-  // 超大型タイヤ（直径約3.0m = 半径1.5m、幅1.05m）
-  const wheelR = 1.45;
-  const wheelW = 1.02;
-  const tireGeo = new THREE.CylinderGeometry(wheelR, wheelR, wheelW, 20);
-  tireGeo.rotateZ(Math.PI * 0.5);
-  const rimGeo = new THREE.CylinderGeometry(wheelR * 0.54, wheelR * 0.54, wheelW + 0.06, 16);
-  rimGeo.rotateZ(Math.PI * 0.5);
-
-  const wheelPositions = [
-    [-2.55, wheelR, 2.85],  [2.55, wheelR, 2.85],   // 前輪
-    [-2.65, wheelR, -2.55], [2.65, wheelR, -2.55],  // 後輪内/前
-    [-2.65, wheelR, -4.45], [2.65, wheelR, -4.45],  // 後輪外/後（ダブルタイヤ表現）
-  ];
-
-  const wheels = [];
-  for (const [wx, wy, wz] of wheelPositions) {
-    const wg = new THREE.Group();
-    wg.position.set(wx, wy, wz);
-    const tire = new THREE.Mesh(tireGeo, tireMat);
-    const rim = new THREE.Mesh(rimGeo, catYellowMat);
-    wg.add(tire, rim);
-    root.add(wg);
-    wheels.push(wg);
-  }
-
-  // シャーシ＆フロントエンジンフード・ラジエーターグリル
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.75, 8.8), darkSteelMat);
-  chassis.position.set(0, 1.75, -0.5);
-  root.add(chassis);
-
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.65, 2.5), catYellowMat);
-  hood.position.set(0, 2.75, 2.75);
-  root.add(hood);
-
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.25, 0.25), darkSteelMat);
-  grille.position.set(0, 2.7, 4.05);
-  root.add(grille);
-
-  // フロントデッキ＆運転席キャブ
-  const frontDeck = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.22, 1.8), darkSteelMat);
-  frontDeck.position.set(0, 3.65, 2.2);
-  root.add(frontDeck);
-
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.65, 1.6), catYellowMat);
-  cab.position.set(-1.25, 4.55, 2.15);
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.78, 1.2), cabGlassMat);
-  glass.position.set(-1.25, 4.7, 2.35);
-  root.add(cab, glass);
-
-  // 可動ダンプベッセル（荷台・ヒンジは後方 z = -4.2 付近）
-  const bedPivot = new THREE.Group();
-  bedPivot.position.set(0, 2.25, -4.1);
-  root.add(bedPivot);
-
-  const bedFloor = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.35, 6.2), catYellowMat);
-  bedFloor.position.set(0, 0.2, 3.0);
-  bedPivot.add(bedFloor);
-
-  // 側壁＆キャノピーバイザー（前方運転席保護）
-  for (const side of [-1, 1]) {
-    const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.32, 1.75, 6.2), catYellowMat);
-    sideWall.position.set(side * 2.68, 1.05, 3.0);
-    bedPivot.add(sideWall);
-  }
-  const frontWall = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.85, 0.35), catYellowMat);
-  frontWall.position.set(0, 1.1, 6.0);
-  bedPivot.add(frontWall);
-
-  const canopy = new THREE.Mesh(new THREE.BoxGeometry(5.7, 0.28, 1.45), catYellowMat);
-  canopy.position.set(0, 2.15, 6.45);
-  canopy.rotation.x = 0.22;
-  bedPivot.add(canopy);
-
-  if (loaded) {
-    const loadHeap = new THREE.Mesh(new THREE.DodecahedronGeometry(1.95, 1), orePileMat);
-    loadHeap.position.set(0, 0.85, 3.1);
-    loadHeap.scale.set(1.25, 0.62, 1.45);
-    bedPivot.add(loadHeap);
-  }
-
-  // ヘッドライト
-  const hlMat = new THREE.MeshBasicMaterial({ color: 0xfff2c2 });
-  for (const side of [-1, 1]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 0.12), hlMat);
-    hl.position.set(side * 1.45, 3.25, 4.02);
-    root.add(hl);
-  }
-
-  return { root, bedPivot, wheels };
-}
-
-// 1台目：CAT 7495 の横で積込待機・稼働中の超大型ダンプ
-const truck1 = buildMegaHaulTruck(5.2, -16.5, -0.75, true);
-scene.add(truck1.root);
-
-// 2台目：ランプ道を登る/走る超大型ダンプ
-const truck2 = buildMegaHaulTruck(14.5, -14.0, 0.65, true);
-scene.add(truck2.root);
-
-// 3台目：上段ベンチ側の超大型ダンプ
-const truck3 = buildMegaHaulTruck(-18.0, -8.0, 1.45, false);
-scene.add(truck3.root);
-
-// 展望台近くの小型ピックアップ/ライトバン（スケール比較用）
-function buildFieldPickup(x, z, rotY = 0) {
-  const gy = getOpenPitHeight(x, z);
-  const g = new THREE.Group();
-  g.position.set(x, gy, z);
-  g.rotation.y = rotY;
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.85, 4.2), catYellowMat);
-  body.position.y = 0.85;
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.72, 1.8), catYellowMat);
-  cabin.position.set(0, 1.6, 0.2);
-  const win = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.45, 1.4), cabGlassMat);
-  win.position.set(0, 1.62, 0.25);
-  g.add(body, cabin, win);
-
-  const wGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 14);
-  wGeo.rotateZ(Math.PI * 0.5);
-  for (const [wx, wz] of [[-0.95, 1.25], [0.95, 1.25], [-0.95, -1.25], [0.95, -1.25]]) {
-    const w = new THREE.Mesh(wGeo, tireMat);
-    w.position.set(wx, 0.42, wz);
-    g.add(w);
-  }
-  scene.add(g);
-}
-buildFieldPickup(-5.5, 39.5, 0.35);
-
-// ============================================================================
-// 6. プレイヤー制御（展望台スタート・坂道/ベンチ歩行・視点回転）
-// ============================================================================
-const startX = 0.0;
-const startZ = 44.0;
-const player = {
-  pos: new THREE.Vector3(startX, getOpenPitHeight(startX, startZ), startZ),
-  yaw: 0, // 0 = -Z（ピット・CAT 7495 方向）
-  pitch: -0.14,
-  eyeHeight: 1.72,
-  bobPhase: 0,
-  animEnabled: true,
-};
-
-function resetToLookout() {
-  player.pos.set(startX, getOpenPitHeight(startX, startZ), startZ);
-  player.yaw = 0;
-  player.pitch = -0.14;
-  showPrompt('露天掘り展望台へ戻りました (R)');
-}
-
-const keys = new Set();
-window.addEventListener('keydown', (e) => {
-  keys.add(e.code);
-  if (e.code === 'KeyR') resetToLookout();
-  if (e.code === 'KeyH') {
-    player.animEnabled = !player.animEnabled;
-    showPrompt(player.animEnabled ? '重機稼働アニメーション：ON (H)' : '重機稼働アニメーション：停止 (H)');
-  }
-});
-window.addEventListener('keyup', (e) => keys.delete(e.code));
-
-let isDragging = false, lastX = 0, lastY = 0;
-const SENSITIVITY = 0.0023;
-
-function applyLook(dx, dy) {
-  player.yaw -= dx * SENSITIVITY;
-  player.pitch -= dy * SENSITIVITY;
-  const lim = Math.PI * 0.46;
-  player.pitch = Math.max(-lim, Math.min(lim, player.pitch));
-}
-
-renderer.domElement.addEventListener('mousedown', (e) => {
-  if (e.button !== 0) return;
-  isDragging = true;
-  lastX = e.clientX;
-  lastY = e.clientY;
-  if (document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
-    try { const p = renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
-  }
-});
-window.addEventListener('mouseup', () => { isDragging = false; });
-window.addEventListener('mousemove', (e) => {
-  if (document.pointerLockElement === renderer.domElement) {
-    applyLook(e.movementX || 0, e.movementY || 0);
-  } else if (isDragging) {
-    applyLook(e.clientX - lastX, e.clientY - lastY);
-    lastX = e.clientX;
-    lastY = e.clientY;
-  }
-});
-
-// タッチ操作
-let joyId = null, joyVec = { x: 0, y: 0 };
-const joyZone = document.getElementById('joy-zone');
-const joyKnob = document.getElementById('joy-knob');
-
-function updateJoy(t) {
-  const r = joyZone.getBoundingClientRect();
-  const maxR = r.width * 0.36;
-  let dx = t.clientX - (r.left + r.width * 0.5);
-  let dy = t.clientY - (r.top + r.height * 0.5);
-  const d = Math.hypot(dx, dy);
-  if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
-  joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
-  joyVec.x = dx / maxR;
-  joyVec.y = dy / maxR;
-}
-joyZone.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; joyId = t.identifier; updateJoy(t); }, { passive: true });
-joyZone.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === joyId) updateJoy(t); }, { passive: true });
-const resetJoy = (e) => { for (const t of e.changedTouches) if (t.identifier === joyId) { joyId = null; joyVec = { x: 0, y: 0 }; joyKnob.style.transform = 'translate(0px,0px)'; } };
-joyZone.addEventListener('touchend', resetJoy);
-joyZone.addEventListener('touchcancel', resetJoy);
-
-let lookId = null, lastTX = 0, lastTY = 0;
-const lookZone = document.getElementById('look-zone');
-lookZone.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; lookId = t.identifier; lastTX = t.clientX; lastTY = t.clientY; }, { passive: true });
-lookZone.addEventListener('touchmove', (e) => {
-  for (const t of e.changedTouches) {
-    if (t.identifier === lookId) {
-      applyLook((t.clientX - lastTX) * 1.4, (t.clientY - lastTY) * 1.4);
-      lastTX = t.clientX; lastTY = t.clientY;
-      break;
+          if (gltf.animations && gltf.animations.length > 0) {
+            mixer = new THREE.AnimationMixer(currentModel);
+            const action = mixer.clipAction(gltf.animations[0]);
+            action.play();
+          }
+        },
+        undefined,
+        (err) => {
+          console.error(err);
+          showError('GLBファイルの読み込みに失敗しました。');
+        }
+      );
     }
-  }
-}, { passive: true });
-const resetLook = (e) => { for (const t of e.changedTouches) if (t.identifier === lookId) lookId = null; };
-lookZone.addEventListener('touchend', resetLook);
-lookZone.addEventListener('touchcancel', resetLook);
 
-const promptEl = document.getElementById('prompt-msg');
-let promptTimer = null;
-function showPrompt(msg) {
-  promptEl.textContent = msg;
-  promptEl.classList.add('visible');
-  clearTimeout(promptTimer);
-  promptTimer = setTimeout(() => promptEl.classList.remove('visible'), 1500);
-}
+    function updatePartRotations(delta) {
+      let changed = false;
 
-document.getElementById('btn-anim').addEventListener('click', () => {
-  player.animEnabled = !player.animEnabled;
-  showPrompt(player.animEnabled ? '重機稼働：ON (H)' : '重機稼働：停止 (H)');
-});
-document.getElementById('btn-reset').addEventListener('click', resetToLookout);
+      for (const cfg of PART_CONFIGS) {
+        if (!cfg.object) continue;
 
-const overlay = document.getElementById('overlay');
-document.getElementById('start-btn').addEventListener('click', () => {
-  overlay.classList.add('hidden');
-  if (renderer.domElement.requestPointerLock) {
-    try { const p = renderer.domElement.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
-  }
-});
+        let dir = 0;
+        if (cfg.incKeys.some((code) => pressedKeys.has(code))) dir += 1;
+        if (cfg.decKeys.some((code) => pressedKeys.has(code))) dir -= 1;
 
-// ============================================================================
-// 7. レンダリングループ（CAT 7495 ＆ ダンプ稼働・地形追従）
-// ============================================================================
-const zoneBadgeEl = document.getElementById('zone-badge');
-const telemetryEl = document.getElementById('telemetry');
-const clock = new THREE.Clock();
-let frameAccum = 0, fpsCount = 0, currentFps = 60;
+        if (dir !== 0) {
+          const currentDeg = radToDeg(cfg.object.rotation.x);
+          const nextDeg = THREE.MathUtils.clamp(
+            currentDeg + dir * cfg.speedDegPerSec * delta,
+            cfg.minDeg,
+            cfg.maxDeg
+          );
+          if (nextDeg !== currentDeg) {
+            cfg.object.rotation.x = degToRad(nextDeg);
+            changed = true;
+          }
+        }
+      }
 
-function getPitZoneName(x, z, y) {
-  const r = Math.hypot(x - PIT_CX, z - PIT_CZ);
-  if (z > 35 && Math.abs(x) < 12) return 'RIM VIEWPOINT // 露天掘り展望台';
-  if (r < 13.5) return 'PIT FLOOR // 露天掘り最下段（掘削切羽）';
-  if (y < 6.0) return 'LOWER BENCH // 下段採掘ベンチ';
-  if (y < 12.5) return 'MID BENCH // 中段ベンチ・運搬ランプ';
-  return 'UPPER RIM // 上段ベンチ・外周リム';
-}
+      if (changed) {
+        updateStatusPanel();
+      }
+    }
 
-function animate() {
-  requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const elapsed = clock.getElapsedTime();
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+      if (['KeyR', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH'].includes(e.code)) {
+        e.preventDefault();
+      }
+      pressedKeys.add(e.code);
+    });
 
-  // プレイヤー移動
-  let fwd = -joyVec.y, rgt = joyVec.x;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) fwd -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) rgt += 1;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) rgt -= 1;
+    window.addEventListener('keyup', (e) => {
+      pressedKeys.delete(e.code);
+    });
 
-  const mag = Math.hypot(fwd, rgt);
-  if (mag > 1) { fwd /= mag; rgt /= mag; }
+    window.addEventListener('blur', () => {
+      pressedKeys.clear();
+    });
 
-  const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
-  const speed = sprint ? 11.5 : 6.2;
+    fileInput.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      loadGlbFile(file);
+    });
 
-  const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
-  const nextX = Math.max(-72, Math.min(72, player.pos.x + (-sinY * fwd + cosY * rgt) * speed * dt));
-  const nextZ = Math.max(-72, Math.min(72, player.pos.z + (-cosY * fwd - sinY * rgt) * speed * dt));
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.add('active');
+    });
 
-  player.pos.x = nextX;
-  player.pos.z = nextZ;
-  player.pos.y = getOpenPitHeight(nextX, nextZ);
+    window.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget === null) {
+        dropOverlay.classList.remove('active');
+      }
+    });
 
-  if (mag > 0.05) player.bobPhase += dt * (sprint ? 13.0 : 9.0);
-  else player.bobPhase += dt * 1.4;
-  const bob = mag > 0.05 ? Math.sin(player.bobPhase) * 0.04 : Math.sin(player.bobPhase) * 0.005;
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropOverlay.classList.remove('active');
+      const file = e.dataTransfer?.files?.[0];
+      loadGlbFile(file);
+    });
 
-  camera.position.set(player.pos.x, player.pos.y + player.eyeHeight + bob, player.pos.z);
-  camera.rotation.y = player.yaw;
-  camera.rotation.x = player.pitch;
-  skyDome.position.copy(camera.position);
+    window.addEventListener('resize', () => {
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    });
 
-  // CAT 7495 電気ショベルの旋回＆掘削サイクル
-  if (player.animEnabled) {
-    const cycle = elapsed * 0.45;
-    cat7495.upperHouse.rotation.y = Math.sin(cycle) * 0.55;
-    cat7495.boomGroup.rotation.x = 0.48 + Math.sin(cycle * 2.0) * 0.1;
-    cat7495.dipperGroup.rotation.x = -0.35 + Math.cos(cycle * 2.0) * 0.14;
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+      updatePartRotations(delta);
+      if (mixer) {
+        mixer.update(delta);
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    }
 
-    // 3台目ダンプのベッセル昇降デモ
-    const dumpLift = Math.max(0, Math.sin(elapsed * 0.55));
-    truck3.bedPivot.rotation.x = -dumpLift * 0.58;
-  }
-
-  sharedUniforms.uTime.value = elapsed;
-  sharedUniforms.uCamPos.value.copy(camera.position);
-
-  fpsCount++;
-  frameAccum += dt;
-  if (frameAccum >= 0.35) {
-    currentFps = Math.round(fpsCount / frameAccum);
-    fpsCount = 0;
-    frameAccum = 0;
-  }
-
-  zoneBadgeEl.textContent = getPitZoneName(player.pos.x, player.pos.z, player.pos.y);
-  telemetryEl.textContent =
-    `ELEV:+${player.pos.y.toFixed(1)}m | X:${player.pos.x.toFixed(1)} Z:${player.pos.z.toFixed(1)} | ${currentFps} FPS`;
-
-  composer.render();
-}
-
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  composer.setSize(window.innerWidth, window.innerHeight);
-  bloomPass.setSize(window.innerWidth, window.innerHeight);
-});
-
-animate();
-</script>
+    animate();
+  </script>
 </body>
 </html>
