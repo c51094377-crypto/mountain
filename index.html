@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GLB ビューア（アーム・バケット操作対応）</title>
+  <title>GLB ビューア（アーム操作対応）</title>
   <style>
     * {
       box-sizing: border-box;
@@ -68,7 +68,7 @@
     .file-name {
       font-size: 13px;
       color: #cbd5e1;
-      max-width: 240px;
+      max-width: 260px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -83,21 +83,28 @@
       backdrop-filter: blur(8px);
       border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 10px;
-      padding: 10px 14px;
+      padding: 12px 14px;
       font-size: 12px;
-      line-height: 1.6;
+      line-height: 1.7;
       color: #e2e8f0;
-      min-width: 250px;
+      min-width: 230px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
     }
 
-    .status-panel .ok {
-      color: #4ade80;
+    .status-panel .title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      color: #93c5fd;
     }
 
-    .status-panel .warn {
-      color: #f87171;
+    .status-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
     }
+
+    .found { color: #4ade80; }
+    .missing { color: #f87171; }
 
     .hint {
       position: fixed;
@@ -106,9 +113,9 @@
       transform: translateX(-50%);
       z-index: 10;
       font-size: 12px;
-      color: #cbd5e1;
-      background: rgba(24, 27, 34, 0.82);
-      padding: 7px 14px;
+      color: #94a3b8;
+      background: rgba(24, 27, 34, 0.75);
+      padding: 6px 12px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.08);
       pointer-events: none;
@@ -165,18 +172,25 @@
   </div>
 
   <div class="status-panel" id="status-panel">
-    <div><strong>操作キー（長押し対応）</strong></div>
-    <div>R / F : メインアーム1 (-20° 〜 50°)</div>
-    <div>T / G : 第2グループ (-113° 〜 27°)</div>
-    <div>Y / H : バケット (-53° 〜 93°)</div>
-    <hr style="border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 6px 0;" />
-    <div id="part-status">モデル未読み込み</div>
+    <div class="title">キー操作 / 角度 (X軸)</div>
+    <div class="status-row">
+      <span>R/F メインアーム1</span>
+      <span id="angle-arm1" class="missing">未検出</span>
+    </div>
+    <div class="status-row">
+      <span>T/G メインアーム2</span>
+      <span id="angle-arm2" class="missing">未検出</span>
+    </div>
+    <div class="status-row">
+      <span>Y/H バケット</span>
+      <span id="angle-bucket" class="missing">未検出</span>
+    </div>
   </div>
 
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">R/F: メインアーム1 | T/G: 2番目 | Y/H: バケット | 左ドラッグ: 回転 / 右ドラッグ: 平行移動 / ホイール: ズーム</div>
+  <div class="hint">左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム / R・F, T・G, Y・H: アーム操作</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -188,47 +202,65 @@
     const fileNameEl = document.getElementById('file-name');
     const errorMsgEl = document.getElementById('error-msg');
     const dropOverlay = document.getElementById('drop-overlay');
-    const partStatusEl = document.getElementById('part-status');
 
-    // 各操作対象のX軸回転角度制限（度）と回転速度（度/秒）
-    // ※「メインアーム1」は -20° 〜 50° の範囲で制限
-    const PART_CONFIGS = [
+    // 操作対象の定義（度単位）
+    const JOINT_CONFIGS = [
       {
-        id: 'mainArm1',
-        label: 'メインアーム1',
-        names: ['メインアーム1'],
-        incKeys: ['KeyR'],
-        decKeys: ['KeyF'],
+        id: 'arm1',
+        name: 'メインアーム1',
+        plusKey: 'KeyR',
+        minusKey: 'KeyF',
         minDeg: -20,
         maxDeg: 50,
         speedDegPerSec: 45,
-        object: null
+        statusEl: document.getElementById('angle-arm1'),
+        node: null,
+        baseXDeg: 0,
+        offsetDeg: 0,
       },
       {
-        id: 'secondPart',
-        label: '2番目グループ',
-        // GLB側のグループ名に合わせて必要なら追加・変更してください
-        names: ['サブアーム1', 'アーム2', 'ブーム', 'スティック', 'ディッパー'],
-        incKeys: ['KeyT'],
-        decKeys: ['KeyG'],
+        id: 'arm2',
+        name: 'メインアーム2',
+        plusKey: 'KeyT',
+        minusKey: 'KeyG',
         minDeg: -113,
         maxDeg: 27,
         speedDegPerSec: 45,
-        object: null
+        statusEl: document.getElementById('angle-arm2'),
+        node: null,
+        baseXDeg: 0,
+        offsetDeg: 0,
       },
       {
         id: 'bucket',
-        label: 'バケット',
-        names: ['バケット'],
-        incKeys: ['KeyY'],
-        decKeys: ['KeyH'],
+        name: 'バケット',
+        plusKey: 'KeyY',
+        minusKey: 'KeyH',
         minDeg: -53,
         maxDeg: 93,
-        speedDegPerSec: 45,
-        object: null
-      }
+        speedDegPerSec: 60,
+        statusEl: document.getElementById('angle-bucket'),
+        node: null,
+        baseXDeg: 0,
+        offsetDeg: 0,
+      },
     ];
 
+    const pressedKeys = new Set();
+
+    window.addEventListener('keydown', (e) => {
+      pressedKeys.add(e.code);
+    });
+
+    window.addEventListener('keyup', (e) => {
+      pressedKeys.delete(e.code);
+    });
+
+    window.addEventListener('blur', () => {
+      pressedKeys.clear();
+    });
+
+    // シーン・カメラ・レンダラーの初期化
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x14161a);
 
@@ -251,6 +283,7 @@
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
 
+    // 照明とグリッド
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
     scene.add(hemiLight);
 
@@ -266,15 +299,6 @@
     let currentObjectUrl = null;
     let mixer = null;
     const clock = new THREE.Clock();
-    const pressedKeys = new Set();
-
-    function degToRad(deg) {
-      return THREE.MathUtils.degToRad(deg);
-    }
-
-    function radToDeg(rad) {
-      return THREE.MathUtils.radToDeg(rad);
-    }
 
     function showError(message) {
       errorMsgEl.textContent = message;
@@ -286,41 +310,26 @@
       errorMsgEl.textContent = '';
     }
 
-    function updateStatusPanel() {
-      const lines = PART_CONFIGS.map((cfg) => {
-        if (!cfg.object) {
-          return `<span class="warn">× ${cfg.label}: 未検出</span>`;
-        }
-        const currentDeg = radToDeg(cfg.object.rotation.x).toFixed(1);
-        return `<span class="ok">● ${cfg.object.name || cfg.label}</span>: X=${currentDeg}° [${cfg.minDeg}°〜${cfg.maxDeg}°]`;
-      });
-      partStatusEl.innerHTML = lines.join('<br />');
+    function updateJointStatusUI(joint) {
+      if (!joint.node) {
+        joint.statusEl.textContent = '未検出';
+        joint.statusEl.className = 'missing';
+        return;
+      }
+      joint.statusEl.textContent = `${joint.offsetDeg.toFixed(1)}°`;
+      joint.statusEl.className = 'found';
     }
 
-    function findTargetObject(root, candidateNames) {
-      for (const targetName of candidateNames) {
-        let found = null;
-        root.traverse((obj) => {
-          if (!found && obj.name === targetName) {
-            found = obj;
-          }
-        });
-        if (found) return found;
-      }
-      return null;
-    }
-
-    function bindPartsAndClampInitialAngles(root) {
-      for (const cfg of PART_CONFIGS) {
-        const obj = findTargetObject(root, cfg.names);
-        cfg.object = obj;
-        if (obj) {
-          const currentDeg = radToDeg(obj.rotation.x);
-          const clampedDeg = THREE.MathUtils.clamp(currentDeg, cfg.minDeg, cfg.maxDeg);
-          obj.rotation.x = degToRad(clampedDeg);
+    function bindJoints(root) {
+      for (const joint of JOINT_CONFIGS) {
+        const found = root.getObjectByName(joint.name);
+        joint.node = found || null;
+        if (found) {
+          joint.baseXDeg = THREE.MathUtils.radToDeg(found.rotation.x);
+          joint.offsetDeg = 0;
         }
+        updateJointStatusUI(joint);
       }
-      updateStatusPanel();
     }
 
     function fitCameraToObject(object) {
@@ -389,7 +398,7 @@
 
           currentModel = gltf.scene;
           scene.add(currentModel);
-          bindPartsAndClampInitialAngles(currentModel);
+          bindJoints(currentModel);
           fitCameraToObject(currentModel);
 
           if (gltf.animations && gltf.animations.length > 0) {
@@ -406,56 +415,12 @@
       );
     }
 
-    function updatePartRotations(delta) {
-      let changed = false;
-
-      for (const cfg of PART_CONFIGS) {
-        if (!cfg.object) continue;
-
-        let dir = 0;
-        if (cfg.incKeys.some((code) => pressedKeys.has(code))) dir += 1;
-        if (cfg.decKeys.some((code) => pressedKeys.has(code))) dir -= 1;
-
-        if (dir !== 0) {
-          const currentDeg = radToDeg(cfg.object.rotation.x);
-          const nextDeg = THREE.MathUtils.clamp(
-            currentDeg + dir * cfg.speedDegPerSec * delta,
-            cfg.minDeg,
-            cfg.maxDeg
-          );
-          if (nextDeg !== currentDeg) {
-            cfg.object.rotation.x = degToRad(nextDeg);
-            changed = true;
-          }
-        }
-      }
-
-      if (changed) {
-        updateStatusPanel();
-      }
-    }
-
-    window.addEventListener('keydown', (e) => {
-      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-      if (['KeyR', 'KeyF', 'KeyT', 'KeyG', 'KeyY', 'KeyH'].includes(e.code)) {
-        e.preventDefault();
-      }
-      pressedKeys.add(e.code);
-    });
-
-    window.addEventListener('keyup', (e) => {
-      pressedKeys.delete(e.code);
-    });
-
-    window.addEventListener('blur', () => {
-      pressedKeys.clear();
-    });
-
     fileInput.addEventListener('change', (e) => {
       const file = e.target.files?.[0];
       loadGlbFile(file);
     });
 
+    // ドラッグ＆ドロップ対応
     window.addEventListener('dragover', (e) => {
       e.preventDefault();
       dropOverlay.classList.add('active');
@@ -483,10 +448,30 @@
     function animate() {
       requestAnimationFrame(animate);
       const delta = clock.getDelta();
-      updatePartRotations(delta);
+
       if (mixer) {
         mixer.update(delta);
       }
+
+      // キー入力による各グループのX軸回転と角度制限
+      for (const joint of JOINT_CONFIGS) {
+        if (!joint.node) continue;
+
+        let dir = 0;
+        if (pressedKeys.has(joint.plusKey)) dir += 1;
+        if (pressedKeys.has(joint.minusKey)) dir -= 1;
+
+        if (dir !== 0) {
+          joint.offsetDeg = THREE.MathUtils.clamp(
+            joint.offsetDeg + dir * joint.speedDegPerSec * delta,
+            joint.minDeg,
+            joint.maxDeg
+          );
+          joint.node.rotation.x = THREE.MathUtils.degToRad(joint.baseXDeg + joint.offsetDeg);
+          updateJointStatusUI(joint);
+        }
+      }
+
       controls.update();
       renderer.render(scene, camera);
     }
