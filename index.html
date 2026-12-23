@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GLB ビューア（アーム操作対応）</title>
+  <title>GLB ビューア</title>
   <style>
     * {
       box-sizing: border-box;
@@ -74,37 +74,23 @@
       text-overflow: ellipsis;
     }
 
-    .status-panel {
-      position: fixed;
-      top: 16px;
-      right: 16px;
-      z-index: 10;
-      background: rgba(24, 27, 34, 0.85);
-      backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 10px;
-      padding: 12px 14px;
+    .status-badge {
       font-size: 12px;
-      line-height: 1.7;
-      color: #e2e8f0;
-      min-width: 230px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: rgba(148, 163, 184, 0.16);
+      color: #cbd5e1;
     }
 
-    .status-panel .title {
-      font-weight: 700;
-      margin-bottom: 4px;
-      color: #93c5fd;
+    .status-badge.found {
+      background: rgba(34, 197, 94, 0.2);
+      color: #86efac;
     }
 
-    .status-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
+    .status-badge.missing {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fcd34d;
     }
-
-    .found { color: #4ade80; }
-    .missing { color: #f87171; }
 
     .hint {
       position: fixed;
@@ -169,98 +155,29 @@
     <label class="file-label" for="glb-input">GLBファイルを選択</label>
     <input type="file" id="glb-input" accept=".glb,model/gltf-binary" />
     <span class="file-name" id="file-name">ファイル未選択</span>
-  </div>
-
-  <div class="status-panel" id="status-panel">
-    <div class="title">キー操作 / 角度 (X軸)</div>
-    <div class="status-row">
-      <span>R/F メインアーム1</span>
-      <span id="angle-arm1" class="missing">未検出</span>
-    </div>
-    <div class="status-row">
-      <span>T/G メインアーム2</span>
-      <span id="angle-arm2" class="missing">未検出</span>
-    </div>
-    <div class="status-row">
-      <span>Y/H バケット</span>
-      <span id="angle-bucket" class="missing">未検出</span>
-    </div>
+    <span class="status-badge" id="handle-status">ハンドル: 未確認</span>
   </div>
 
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム / R・F, T・G, Y・H: アーム操作</div>
+  <div class="hint">A / D: ハンドル回転（ローカルZ軸） / 左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム</div>
 
   <script type="module">
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
+    const TARGET_GROUP_NAME = 'ハンドル';
+    const HANDLE_ROTATE_SPEED = 2.0; // ラジアン/秒
+
     const container = document.getElementById('canvas-container');
     const fileInput = document.getElementById('glb-input');
     const fileNameEl = document.getElementById('file-name');
+    const handleStatusEl = document.getElementById('handle-status');
     const errorMsgEl = document.getElementById('error-msg');
     const dropOverlay = document.getElementById('drop-overlay');
 
-    // 操作対象の定義（度単位）
-    const JOINT_CONFIGS = [
-      {
-        id: 'arm1',
-        name: 'メインアーム1',
-        plusKey: 'KeyR',
-        minusKey: 'KeyF',
-        minDeg: -20,
-        maxDeg: 50,
-        speedDegPerSec: 45,
-        statusEl: document.getElementById('angle-arm1'),
-        node: null,
-        baseXDeg: 0,
-        offsetDeg: 0,
-      },
-      {
-        id: 'arm2',
-        name: 'メインアーム2',
-        plusKey: 'KeyT',
-        minusKey: 'KeyG',
-        minDeg: -113,
-        maxDeg: 27,
-        speedDegPerSec: 45,
-        statusEl: document.getElementById('angle-arm2'),
-        node: null,
-        baseXDeg: 0,
-        offsetDeg: 0,
-      },
-      {
-        id: 'bucket',
-        name: 'バケット',
-        plusKey: 'KeyY',
-        minusKey: 'KeyH',
-        minDeg: -53,
-        maxDeg: 93,
-        speedDegPerSec: 60,
-        statusEl: document.getElementById('angle-bucket'),
-        node: null,
-        baseXDeg: 0,
-        offsetDeg: 0,
-      },
-    ];
-
-    const pressedKeys = new Set();
-
-    window.addEventListener('keydown', (e) => {
-      pressedKeys.add(e.code);
-    });
-
-    window.addEventListener('keyup', (e) => {
-      pressedKeys.delete(e.code);
-    });
-
-    window.addEventListener('blur', () => {
-      pressedKeys.clear();
-    });
-
-    // シーン・カメラ・レンダラーの初期化
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x14161a);
 
@@ -283,7 +200,6 @@
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
 
-    // 照明とグリッド
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
     scene.add(hemiLight);
 
@@ -296,9 +212,37 @@
 
     const loader = new GLTFLoader();
     let currentModel = null;
+    let handleGroup = null;
     let currentObjectUrl = null;
     let mixer = null;
     const clock = new THREE.Clock();
+
+    // 押下中のキー管理
+    const pressedKeys = new Set();
+
+    window.addEventListener('keydown', (e) => {
+      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      pressedKeys.add(e.key.toLowerCase());
+    });
+
+    window.addEventListener('keyup', (e) => {
+      pressedKeys.delete(e.key.toLowerCase());
+    });
+
+    window.addEventListener('blur', () => {
+      pressedKeys.clear();
+    });
+
+    function setHandleStatus(found) {
+      handleStatusEl.classList.remove('found', 'missing');
+      if (found) {
+        handleStatusEl.textContent = `ハンドル: 検出済み (${TARGET_GROUP_NAME})`;
+        handleStatusEl.classList.add('found');
+      } else {
+        handleStatusEl.textContent = `ハンドル: 未検出 (${TARGET_GROUP_NAME})`;
+        handleStatusEl.classList.add('missing');
+      }
+    }
 
     function showError(message) {
       errorMsgEl.textContent = message;
@@ -308,28 +252,6 @@
     function clearError() {
       errorMsgEl.style.display = 'none';
       errorMsgEl.textContent = '';
-    }
-
-    function updateJointStatusUI(joint) {
-      if (!joint.node) {
-        joint.statusEl.textContent = '未検出';
-        joint.statusEl.className = 'missing';
-        return;
-      }
-      joint.statusEl.textContent = `${joint.offsetDeg.toFixed(1)}°`;
-      joint.statusEl.className = 'found';
-    }
-
-    function bindJoints(root) {
-      for (const joint of JOINT_CONFIGS) {
-        const found = root.getObjectByName(joint.name);
-        joint.node = found || null;
-        if (found) {
-          joint.baseXDeg = THREE.MathUtils.radToDeg(found.rotation.x);
-          joint.offsetDeg = 0;
-        }
-        updateJointStatusUI(joint);
-      }
     }
 
     function fitCameraToObject(object) {
@@ -370,6 +292,16 @@
       });
     }
 
+    function findHandleGroup(root) {
+      let found = null;
+      root.traverse((obj) => {
+        if (!found && obj.name === TARGET_GROUP_NAME) {
+          found = obj;
+        }
+      });
+      return found;
+    }
+
     function loadGlbFile(file) {
       if (!file) return;
       clearError();
@@ -394,12 +326,15 @@
             disposeObject(currentModel);
             currentModel = null;
           }
+          handleGroup = null;
           mixer = null;
 
           currentModel = gltf.scene;
           scene.add(currentModel);
-          bindJoints(currentModel);
           fitCameraToObject(currentModel);
+
+          handleGroup = findHandleGroup(currentModel);
+          setHandleStatus(Boolean(handleGroup));
 
           if (gltf.animations && gltf.animations.length > 0) {
             mixer = new THREE.AnimationMixer(currentModel);
@@ -410,6 +345,7 @@
         undefined,
         (err) => {
           console.error(err);
+          setHandleStatus(false);
           showError('GLBファイルの読み込みに失敗しました。');
         }
       );
@@ -420,7 +356,6 @@
       loadGlbFile(file);
     });
 
-    // ドラッグ＆ドロップ対応
     window.addEventListener('dragover', (e) => {
       e.preventDefault();
       dropOverlay.classList.add('active');
@@ -445,33 +380,28 @@
       renderer.setSize(container.clientWidth, container.clientHeight);
     });
 
+    function updateHandleRotation(delta) {
+      if (!handleGroup) return;
+
+      let dir = 0;
+      if (pressedKeys.has('a')) dir += 1;
+      if (pressedKeys.has('d')) dir -= 1;
+
+      if (dir !== 0) {
+        // Object3D.rotateZ はそのオブジェクト自身のローカルZ軸周りに回転する
+        handleGroup.rotateZ(dir * HANDLE_ROTATE_SPEED * delta);
+      }
+    }
+
     function animate() {
       requestAnimationFrame(animate);
       const delta = clock.getDelta();
 
+      updateHandleRotation(delta);
+
       if (mixer) {
         mixer.update(delta);
       }
-
-      // キー入力による各グループのX軸回転と角度制限
-      for (const joint of JOINT_CONFIGS) {
-        if (!joint.node) continue;
-
-        let dir = 0;
-        if (pressedKeys.has(joint.plusKey)) dir += 1;
-        if (pressedKeys.has(joint.minusKey)) dir -= 1;
-
-        if (dir !== 0) {
-          joint.offsetDeg = THREE.MathUtils.clamp(
-            joint.offsetDeg + dir * joint.speedDegPerSec * delta,
-            joint.minDeg,
-            joint.maxDeg
-          );
-          joint.node.rotation.x = THREE.MathUtils.degToRad(joint.baseXDeg + joint.offsetDeg);
-          updateJointStatusUI(joint);
-        }
-      }
-
       controls.update();
       renderer.render(scene, camera);
     }
