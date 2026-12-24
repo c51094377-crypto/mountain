@@ -172,7 +172,7 @@
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">ハンドルを直接ドラッグして回す（離すと同速度で0°へ復帰） / 背景ドラッグ: 視点回転 / 右ドラッグ: 平行移動 / スクロール: ズーム</div>
+  <div class="hint">ハンドルをドラッグ（速く回すと速く追従・離すと一定速度で0°復帰） / 左ドラッグ: 視点回転 / 右ドラッグ: 平行移動 / スクロール: ズーム</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -183,8 +183,14 @@
     // ※2012年式三菱パジェロの実測/公称ステアリングロック角は未確認のため、左右各540°（1.5回転）を仮定値として設定
     const MAX_STEER_DEG = 540;
     const MAX_STEER_RAD = THREE.MathUtils.degToRad(MAX_STEER_DEG);
-    // ドラッグ追従上限および0°復帰時の角速度（ラジアン/秒）— 落ち着いた速度に設定
-    const HANDLE_ROTATE_SPEED = THREE.MathUtils.degToRad(95);
+
+    // 指を離したときに0°へ戻る一定の角速度（ラジアン/秒）
+    const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(95);
+
+    // ドラッグ中：指の速さに応じて変化する角速度の下限・上限（ラジアン/秒）と倍率
+    const DRAG_MIN_SPEED = THREE.MathUtils.degToRad(45);
+    const DRAG_MAX_SPEED = THREE.MathUtils.degToRad(720);
+    const DRAG_SPEED_MULTIPLIER = 1.6;
 
     const container = document.getElementById('canvas-container');
     const fileInput = document.getElementById('glb-input');
@@ -246,6 +252,8 @@
     let isDraggingHandle = false;
     let activePointerId = null;
     let prevPointerAngle = null;
+    let prevMoveTimeMs = null;
+    let pointerAngularSpeed = 0; // rad/s
     let dragTargetSteerRad = 0;
 
     function updateAngleReadout() {
@@ -358,7 +366,6 @@
       return hits.length > 0;
     }
 
-    // ハンドルのローカルZ軸に垂直な平面上で、ポインタ位置のローカルXY角度（ラジアン）を取得
     function getHandleLocalPointerAngle(clientX, clientY) {
       if (!handleGroup || !handleBaseQuat) return null;
 
@@ -380,7 +387,6 @@
       const intersected = raycaster.ray.intersectPlane(plane, hitPoint);
       if (!intersected) return null;
 
-      // 基準姿勢（steer=0）のローカル座標系へ変換してXY角度を計算
       const baseWorldQuat = new THREE.Quaternion();
       if (handleGroup.parent) {
         handleGroup.parent.getWorldQuaternion(baseWorldQuat);
@@ -405,6 +411,8 @@
       isDraggingHandle = false;
       activePointerId = null;
       prevPointerAngle = null;
+      prevMoveTimeMs = null;
+      pointerAngularSpeed = 0;
       controls.enabled = true;
       container.classList.remove('dragging-handle');
     }
@@ -419,6 +427,8 @@
           isDraggingHandle = true;
           activePointerId = e.pointerId;
           prevPointerAngle = angle;
+          prevMoveTimeMs = performance.now();
+          pointerAngularSpeed = 0;
           dragTargetSteerRad = currentSteerRad;
           controls.enabled = false;
           container.classList.add('dragging-handle');
@@ -429,10 +439,18 @@
 
     renderer.domElement.addEventListener('pointermove', (e) => {
       if (isDraggingHandle && e.pointerId === activePointerId) {
+        const nowMs = performance.now();
         const nextAngle = getHandleLocalPointerAngle(e.clientX, e.clientY);
         if (nextAngle !== null && prevPointerAngle !== null) {
           const deltaAngle = normalizeAngleDelta(nextAngle - prevPointerAngle);
+          const dtSec = prevMoveTimeMs !== null ? Math.max((nowMs - prevMoveTimeMs) / 1000, 0.004) : 0.016;
+          const instantSpeed = Math.abs(deltaAngle) / dtSec;
+
+          // 指の角速度を滑らかに反映
+          pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, instantSpeed, 0.5);
+
           prevPointerAngle = nextAngle;
+          prevMoveTimeMs = nowMs;
           dragTargetSteerRad = THREE.MathUtils.clamp(
             dragTargetSteerRad + deltaAngle,
             -MAX_STEER_RAD,
@@ -563,11 +581,25 @@
     function updateHandleRotation(delta) {
       if (!handleGroup || !handleBaseQuat) return;
 
-      const maxStep = HANDLE_ROTATE_SPEED * delta;
-      // ドラッグ中はドラッグ目標角度へ、指を離したら 0° へ、どちらも同じ速度で移動
-      const goalRad = isDraggingHandle ? dragTargetSteerRad : 0;
-      const nextRad = moveTowards(currentSteerRad, goalRad, maxStep);
-      applyHandleAngle(nextRad);
+      if (isDraggingHandle) {
+        // 指を動かしていないときは指の速さを徐々に減衰させる
+        pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, 0, Math.min(delta * 10, 1));
+
+        // 指の速さに応じた角速度を計算
+        const dynamicSpeed = THREE.MathUtils.clamp(
+          DRAG_MIN_SPEED + pointerAngularSpeed * DRAG_SPEED_MULTIPLIER,
+          DRAG_MIN_SPEED,
+          DRAG_MAX_SPEED
+        );
+        const maxStep = dynamicSpeed * delta;
+        const nextRad = moveTowards(currentSteerRad, dragTargetSteerRad, maxStep);
+        applyHandleAngle(nextRad);
+      } else {
+        // 指を離したときは常に一定の速度（RETURN_TO_ZERO_SPEED）で 0° へ戻る
+        const returnStep = RETURN_TO_ZERO_SPEED * delta;
+        const nextRad = moveTowards(currentSteerRad, 0, returnStep);
+        applyHandleAngle(nextRad);
+      }
     }
 
     function animate() {
