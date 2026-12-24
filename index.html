@@ -184,8 +184,8 @@
     const MAX_STEER_DEG = 540;
     const MAX_STEER_RAD = THREE.MathUtils.degToRad(MAX_STEER_DEG);
 
-    // 指を離したときに0°へ戻る一定の角速度（ラジアン/秒）
-    const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(95);
+    // 指を離したときに0°へ戻る一定の角速度（ラジアン/秒）— 少し早めに調整
+    const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(150);
 
     // ドラッグ中：指の速さに応じて変化する角速度の下限・上限（ラジアン/秒）と倍率
     const DRAG_MIN_SPEED = THREE.MathUtils.degToRad(45);
@@ -446,7 +446,6 @@
           const dtSec = prevMoveTimeMs !== null ? Math.max((nowMs - prevMoveTimeMs) / 1000, 0.004) : 0.016;
           const instantSpeed = Math.abs(deltaAngle) / dtSec;
 
-          // 指の角速度を滑らかに反映
           pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, instantSpeed, 0.5);
 
           prevPointerAngle = nextAngle;
@@ -582,10 +581,8 @@
       if (!handleGroup || !handleBaseQuat) return;
 
       if (isDraggingHandle) {
-        // 指を動かしていないときは指の速さを徐々に減衰させる
         pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, 0, Math.min(delta * 10, 1));
 
-        // 指の速さに応じた角速度を計算
         const dynamicSpeed = THREE.MathUtils.clamp(
           DRAG_MIN_SPEED + pointerAngularSpeed * DRAG_SPEED_MULTIPLIER,
           DRAG_MIN_SPEED,
@@ -595,7 +592,6 @@
         const nextRad = moveTowards(currentSteerRad, dragTargetSteerRad, maxStep);
         applyHandleAngle(nextRad);
       } else {
-        // 指を離したときは常に一定の速度（RETURN_TO_ZERO_SPEED）で 0° へ戻る
         const returnStep = RETURN_TO_ZERO_SPEED * delta;
         const nextRad = moveTowards(currentSteerRad, 0, returnStep);
         applyHandleAngle(nextRad);
