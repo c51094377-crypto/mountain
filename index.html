@@ -68,7 +68,7 @@
     .file-name {
       font-size: 13px;
       color: #cbd5e1;
-      max-width: 260px;
+      max-width: 220px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -80,6 +80,7 @@
       border-radius: 6px;
       background: rgba(148, 163, 184, 0.16);
       color: #cbd5e1;
+      font-variant-numeric: tabular-nums;
     }
 
     .status-badge.found {
@@ -156,12 +157,13 @@
     <input type="file" id="glb-input" accept=".glb,model/gltf-binary" />
     <span class="file-name" id="file-name">ファイル未選択</span>
     <span class="status-badge" id="handle-status">ハンドル: 未確認</span>
+    <span class="status-badge" id="angle-readout">角度: 0.0°</span>
   </div>
 
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">A / D: ハンドル回転（ローカルZ軸） / 左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム</div>
+  <div class="hint">A / D: ハンドル回転（離すと同速度で0°へ復帰） / 左ドラッグ: 回転 / 右ドラッグ: 平行移動 / スクロール: ズーム</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -169,12 +171,17 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
     const TARGET_GROUP_NAME = 'ハンドル';
-    const HANDLE_ROTATE_SPEED = 2.0; // ラジアン/秒
+    // ※2012年式三菱パジェロの実測/公称ステアリングロック角は未確認のため、左右各540°（1.5回転）を仮定値として設定
+    const MAX_STEER_DEG = 540;
+    const MAX_STEER_RAD = THREE.MathUtils.degToRad(MAX_STEER_DEG);
+    // 回転・0°復帰ともに同じ角速度（ラジアン/秒）
+    const HANDLE_ROTATE_SPEED = THREE.MathUtils.degToRad(270);
 
     const container = document.getElementById('canvas-container');
     const fileInput = document.getElementById('glb-input');
     const fileNameEl = document.getElementById('file-name');
     const handleStatusEl = document.getElementById('handle-status');
+    const angleReadoutEl = document.getElementById('angle-readout');
     const errorMsgEl = document.getElementById('error-msg');
     const dropOverlay = document.getElementById('drop-overlay');
 
@@ -213,11 +220,12 @@
     const loader = new GLTFLoader();
     let currentModel = null;
     let handleGroup = null;
+    let handleBaseQuat = null;
+    let currentSteerRad = 0;
     let currentObjectUrl = null;
     let mixer = null;
     const clock = new THREE.Clock();
 
-    // 押下中のキー管理
     const pressedKeys = new Set();
 
     window.addEventListener('keydown', (e) => {
@@ -232,6 +240,23 @@
     window.addEventListener('blur', () => {
       pressedKeys.clear();
     });
+
+    function updateAngleReadout() {
+      const deg = THREE.MathUtils.radToDeg(currentSteerRad);
+      angleReadoutEl.textContent = `角度: ${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
+    }
+
+    function applyHandleAngle(rad) {
+      currentSteerRad = THREE.MathUtils.clamp(rad, -MAX_STEER_RAD, MAX_STEER_RAD);
+      if (handleGroup && handleBaseQuat) {
+        const localZQuat = new THREE.Quaternion().setFromAxisAngle(
+          new THREE.Vector3(0, 0, 1),
+          currentSteerRad
+        );
+        handleGroup.quaternion.copy(handleBaseQuat).multiply(localZQuat);
+      }
+      updateAngleReadout();
+    }
 
     function setHandleStatus(found) {
       handleStatusEl.classList.remove('found', 'missing');
@@ -327,6 +352,8 @@
             currentModel = null;
           }
           handleGroup = null;
+          handleBaseQuat = null;
+          currentSteerRad = 0;
           mixer = null;
 
           currentModel = gltf.scene;
@@ -334,7 +361,11 @@
           fitCameraToObject(currentModel);
 
           handleGroup = findHandleGroup(currentModel);
+          if (handleGroup) {
+            handleBaseQuat = handleGroup.quaternion.clone();
+          }
           setHandleStatus(Boolean(handleGroup));
+          updateAngleReadout();
 
           if (gltf.animations && gltf.animations.length > 0) {
             mixer = new THREE.AnimationMixer(currentModel);
@@ -345,7 +376,10 @@
         undefined,
         (err) => {
           console.error(err);
+          handleBaseQuat = null;
+          currentSteerRad = 0;
           setHandleStatus(false);
+          updateAngleReadout();
           showError('GLBファイルの読み込みに失敗しました。');
         }
       );
@@ -381,16 +415,30 @@
     });
 
     function updateHandleRotation(delta) {
-      if (!handleGroup) return;
+      if (!handleGroup || !handleBaseQuat) return;
 
-      let dir = 0;
-      if (pressedKeys.has('a')) dir += 1;
-      if (pressedKeys.has('d')) dir -= 1;
+      const aPressed = pressedKeys.has('a');
+      const dPressed = pressedKeys.has('d');
+      const step = HANDLE_ROTATE_SPEED * delta;
 
-      if (dir !== 0) {
-        // Object3D.rotateZ はそのオブジェクト自身のローカルZ軸周りに回転する
-        handleGroup.rotateZ(dir * HANDLE_ROTATE_SPEED * delta);
+      let nextRad = currentSteerRad;
+
+      if (aPressed && !dPressed) {
+        nextRad = currentSteerRad + step;
+      } else if (dPressed && !aPressed) {
+        nextRad = currentSteerRad - step;
+      } else {
+        // A・Dどちらも押されていない（または同時押し）ときは同じ速度で0°へ復帰
+        if (Math.abs(currentSteerRad) <= step) {
+          nextRad = 0;
+        } else if (currentSteerRad > 0) {
+          nextRad = currentSteerRad - step;
+        } else if (currentSteerRad < 0) {
+          nextRad = currentSteerRad + step;
+        }
       }
+
+      applyHandleAngle(nextRad);
     }
 
     function animate() {
