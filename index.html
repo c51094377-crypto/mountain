@@ -166,13 +166,14 @@
     <input type="file" id="glb-input" accept=".glb,model/gltf-binary" />
     <span class="file-name" id="file-name">ファイル未選択</span>
     <span class="status-badge" id="handle-status">ハンドル: 未確認</span>
+    <span class="status-badge" id="wheel-status">前輪(L1/R1): 未確認</span>
     <span class="status-badge" id="angle-readout">角度: 0.0°</span>
   </div>
 
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">ハンドルをドラッグ（速く回すと速く追従・離すと一定速度で0°復帰） / 左ドラッグ: 視点回転 / 右ドラッグ: 平行移動 / スクロール: ズーム</div>
+  <div class="hint">ハンドルをドラッグで操舵（L1/R1前輪連動・離すと一定速度で0°復帰） / 左ドラッグ: 視点回転 / 右ドラッグ: 平行移動 / スクロール: ズーム</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -180,11 +181,21 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
     const TARGET_GROUP_NAME = 'ハンドル';
+    const LEFT_WHEEL_NAME = 'L1';
+    const RIGHT_WHEEL_NAME = 'R1';
+
     // ※2012年式三菱パジェロの実測/公称ステアリングロック角は未確認のため、左右各540°（1.5回転）を仮定値として設定
     const MAX_STEER_DEG = 540;
     const MAX_STEER_RAD = THREE.MathUtils.degToRad(MAX_STEER_DEG);
 
-    // 指を離したときに0°へ戻る一定の角速度（ラジアン/秒）— 少し早めに調整
+    // L1: ローカルY軸 -121° 〜 -60°（中立 -90.5°）
+    // R1: ローカルY軸 +121° 〜 +60°（中立 +90.5°）
+    const L1_MIN_DEG = -121;
+    const L1_MAX_DEG = -60;
+    const R1_MIN_DEG = 60;
+    const R1_MAX_DEG = 121;
+
+    // 指を離したときに0°へ戻る一定の角速度（ラジアン/秒）
     const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(150);
 
     // ドラッグ中：指の速さに応じて変化する角速度の下限・上限（ラジアン/秒）と倍率
@@ -196,6 +207,7 @@
     const fileInput = document.getElementById('glb-input');
     const fileNameEl = document.getElementById('file-name');
     const handleStatusEl = document.getElementById('handle-status');
+    const wheelStatusEl = document.getElementById('wheel-status');
     const angleReadoutEl = document.getElementById('angle-readout');
     const errorMsgEl = document.getElementById('error-msg');
     const dropOverlay = document.getElementById('drop-overlay');
@@ -239,12 +251,19 @@
     const loader = new GLTFLoader();
     let currentModel = null;
     let handleGroup = null;
+    let leftWheelGroup = null;
+    let rightWheelGroup = null;
     let handleMeshes = [];
     let handleBaseQuat = null;
+    let leftWheelBaseQuat = null;
+    let rightWheelBaseQuat = null;
     let currentSteerRad = 0;
     let currentObjectUrl = null;
     let mixer = null;
     const clock = new THREE.Clock();
+
+    const localYAxis = new THREE.Vector3(0, 1, 0);
+    const localZAxis = new THREE.Vector3(0, 0, 1);
 
     // ハンドル直接ドラッグ用ステート
     const raycaster = new THREE.Raycaster();
@@ -253,7 +272,7 @@
     let activePointerId = null;
     let prevPointerAngle = null;
     let prevMoveTimeMs = null;
-    let pointerAngularSpeed = 0; // rad/s
+    let pointerAngularSpeed = 0;
     let dragTargetSteerRad = 0;
 
     function updateAngleReadout() {
@@ -261,26 +280,70 @@
       angleReadoutEl.textContent = `角度: ${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
     }
 
+    function updateWheelsFromSteerRad(steerRad) {
+      // steerRad in [-MAX_STEER_RAD, +MAX_STEER_RAD] -> normalized t in [-1, +1]
+      const t = THREE.MathUtils.clamp(steerRad / MAX_STEER_RAD, -1, 1);
+      // t = -1 -> minDeg, t = 0 -> midpointDeg, t = +1 -> maxDeg
+      const u = (t + 1) * 0.5;
+
+      if (leftWheelGroup && leftWheelBaseQuat) {
+        const l1Deg = THREE.MathUtils.lerp(L1_MIN_DEG, L1_MAX_DEG, u);
+        const l1Quat = new THREE.Quaternion().setFromAxisAngle(
+          localYAxis,
+          THREE.MathUtils.degToRad(l1Deg)
+        );
+        leftWheelGroup.quaternion.copy(leftWheelBaseQuat).multiply(l1Quat);
+      }
+
+      if (rightWheelGroup && rightWheelBaseQuat) {
+        // R1 は +121° 〜 +60°（t=-1 -> +121°, t=+1 -> +60°）
+        const r1Deg = THREE.MathUtils.lerp(R1_MAX_DEG, R1_MIN_DEG, u);
+        const r1Quat = new THREE.Quaternion().setFromAxisAngle(
+          localYAxis,
+          THREE.MathUtils.degToRad(r1Deg)
+        );
+        rightWheelGroup.quaternion.copy(rightWheelBaseQuat).multiply(r1Quat);
+      }
+    }
+
     function applyHandleAngle(rad) {
       currentSteerRad = THREE.MathUtils.clamp(rad, -MAX_STEER_RAD, MAX_STEER_RAD);
       if (handleGroup && handleBaseQuat) {
         const localZQuat = new THREE.Quaternion().setFromAxisAngle(
-          new THREE.Vector3(0, 0, 1),
+          localZAxis,
           currentSteerRad
         );
         handleGroup.quaternion.copy(handleBaseQuat).multiply(localZQuat);
       }
+      updateWheelsFromSteerRad(currentSteerRad);
       updateAngleReadout();
     }
 
     function setHandleStatus(found) {
       handleStatusEl.classList.remove('found', 'missing');
       if (found) {
-        handleStatusEl.textContent = `ハンドル: 検出済み (${TARGET_GROUP_NAME}, ${handleMeshes.length}メッシュ)`;
+        handleStatusEl.textContent = `ハンドル: 検出済み (${handleMeshes.length}メッシュ)`;
         handleStatusEl.classList.add('found');
       } else {
         handleStatusEl.textContent = `ハンドル: 未検出 (${TARGET_GROUP_NAME})`;
         handleStatusEl.classList.add('missing');
+      }
+    }
+
+    function setWheelStatus() {
+      const hasL1 = Boolean(leftWheelGroup);
+      const hasR1 = Boolean(rightWheelGroup);
+      wheelStatusEl.classList.remove('found', 'missing');
+      if (hasL1 && hasR1) {
+        wheelStatusEl.textContent = '前輪(L1/R1): 検出済み';
+        wheelStatusEl.classList.add('found');
+      } else {
+        const missing = [
+          !hasL1 ? LEFT_WHEEL_NAME : null,
+          !hasR1 ? RIGHT_WHEEL_NAME : null
+        ].filter(Boolean).join(', ');
+        wheelStatusEl.textContent = `前輪未検出: ${missing}`;
+        wheelStatusEl.classList.add('missing');
       }
     }
 
@@ -332,10 +395,10 @@
       });
     }
 
-    function findHandleGroup(root) {
+    function findObjectByName(root, name) {
       let found = null;
       root.traverse((obj) => {
-        if (!found && obj.name === TARGET_GROUP_NAME) {
+        if (!found && obj.name === name) {
           found = obj;
         }
       });
@@ -504,8 +567,12 @@
             currentModel = null;
           }
           handleGroup = null;
+          leftWheelGroup = null;
+          rightWheelGroup = null;
           handleMeshes = [];
           handleBaseQuat = null;
+          leftWheelBaseQuat = null;
+          rightWheelBaseQuat = null;
           currentSteerRad = 0;
           dragTargetSteerRad = 0;
           mixer = null;
@@ -514,13 +581,24 @@
           scene.add(currentModel);
           fitCameraToObject(currentModel);
 
-          handleGroup = findHandleGroup(currentModel);
+          handleGroup = findObjectByName(currentModel, TARGET_GROUP_NAME);
+          leftWheelGroup = findObjectByName(currentModel, LEFT_WHEEL_NAME);
+          rightWheelGroup = findObjectByName(currentModel, RIGHT_WHEEL_NAME);
+
           if (handleGroup) {
             handleBaseQuat = handleGroup.quaternion.clone();
             handleMeshes = collectMeshes(handleGroup);
           }
+          if (leftWheelGroup) {
+            leftWheelBaseQuat = leftWheelGroup.quaternion.clone();
+          }
+          if (rightWheelGroup) {
+            rightWheelBaseQuat = rightWheelGroup.quaternion.clone();
+          }
+
           setHandleStatus(Boolean(handleGroup));
-          updateAngleReadout();
+          setWheelStatus();
+          applyHandleAngle(0);
 
           if (gltf.animations && gltf.animations.length > 0) {
             mixer = new THREE.AnimationMixer(currentModel);
@@ -532,10 +610,13 @@
         (err) => {
           console.error(err);
           handleBaseQuat = null;
+          leftWheelBaseQuat = null;
+          rightWheelBaseQuat = null;
           handleMeshes = [];
           currentSteerRad = 0;
           dragTargetSteerRad = 0;
           setHandleStatus(false);
+          setWheelStatus();
           updateAngleReadout();
           showError('GLBファイルの読み込みに失敗しました。');
         }
