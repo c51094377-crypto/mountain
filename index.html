@@ -77,7 +77,7 @@
     .file-name {
       font-size: 13px;
       color: #cbd5e1;
-      max-width: 200px;
+      max-width: 220px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -166,14 +166,14 @@
     <input type="file" id="glb-input" accept=".glb,model/gltf-binary" />
     <span class="file-name" id="file-name">ファイル未選択</span>
     <span class="status-badge" id="handle-status">ハンドル: 未確認</span>
-    <span class="status-badge" id="wheel-status">前輪(L1/R1): 未確認</span>
-    <span class="status-badge" id="angle-readout">ハンドル: 0.0° | L1: -90.5° | R1: +90.5°</span>
+    <span class="status-badge" id="wheels-status">前輪(L1/R1): 未確認</span>
+    <span class="status-badge" id="angle-readout">角度: 0.0°</span>
   </div>
 
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">ハンドルをドラッグして前輪(L1/R1)を連動操舵（離すと一定速度で0°復帰） / 左ドラッグ: 視点回転 / 右ドラッグ: 平行移動 / スクロール: ズーム</div>
+  <div class="hint">ハンドルをドラッグ（速く回すと速く追従・離すと一定速度で0°復帰） / 左ドラッグ: 視点回転 / 右ドラッグ: 平行移動 / スクロール: ズーム</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -181,20 +181,18 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
     const TARGET_GROUP_NAME = 'ハンドル';
-    const WHEEL_L_NAME = 'L1';
-    const WHEEL_R_NAME = 'R1';
+    const LEFT_WHEEL_NAME = 'L1';
+    const RIGHT_WHEEL_NAME = 'R1';
 
     // ※2012年式三菱パジェロの実測/公称ステアリングロック角は未確認のため、左右各540°（1.5回転）を仮定値として設定
     const MAX_STEER_DEG = 540;
     const MAX_STEER_RAD = THREE.MathUtils.degToRad(MAX_STEER_DEG);
 
-    // 前輪ローカルZ軸の可動範囲（度）
-    // L1: -121° 〜 -60°（ハンドル -MAX_STEER_DEG 〜 +MAX_STEER_DEG に対応）
+    // 前輪ローカルZ軸の角度範囲（度）：L1は -121〜-60、R1は +121〜+60（0°時は初期角度維持）
     const L1_MIN_DEG = -121;
     const L1_MAX_DEG = -60;
-    // R1: +121° 〜 +60°（ハンドル -MAX_STEER_DEG 〜 +MAX_STEER_DEG に対応）
-    const R1_MIN_DEG = 121;
-    const R1_MAX_DEG = 60;
+    const R1_MIN_DEG = 60;
+    const R1_MAX_DEG = 121;
 
     // 指を離したときに0°へ戻る一定の角速度（ラジアン/秒）
     const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(150);
@@ -204,13 +202,11 @@
     const DRAG_MAX_SPEED = THREE.MathUtils.degToRad(720);
     const DRAG_SPEED_MULTIPLIER = 1.6;
 
-    const LOCAL_Z_AXIS = new THREE.Vector3(0, 0, 1);
-
     const container = document.getElementById('canvas-container');
     const fileInput = document.getElementById('glb-input');
     const fileNameEl = document.getElementById('file-name');
     const handleStatusEl = document.getElementById('handle-status');
-    const wheelStatusEl = document.getElementById('wheel-status');
+    const wheelsStatusEl = document.getElementById('wheels-status');
     const angleReadoutEl = document.getElementById('angle-readout');
     const errorMsgEl = document.getElementById('error-msg');
     const dropOverlay = document.getElementById('drop-overlay');
@@ -258,15 +254,12 @@
     let handleMeshes = [];
     let handleBaseQuat = null;
 
-    let wheelLGroup = null;
-    let wheelLBaseQuat = null;
-    let wheelRGroup = null;
-    let wheelRBaseQuat = null;
+    let leftWheelGroup = null;
+    let leftWheelBaseQuat = null;
+    let rightWheelGroup = null;
+    let rightWheelBaseQuat = null;
 
     let currentSteerRad = 0;
-    let currentL1Deg = (L1_MIN_DEG + L1_MAX_DEG) * 0.5;
-    let currentR1Deg = (R1_MIN_DEG + R1_MAX_DEG) * 0.5;
-
     let currentObjectUrl = null;
     let mixer = null;
     const clock = new THREE.Clock();
@@ -281,38 +274,53 @@
     let pointerAngularSpeed = 0;
     let dragTargetSteerRad = 0;
 
-    function computeWheelAnglesFromSteer(steerRad) {
-      // steerRad in [-MAX_STEER_RAD, +MAX_STEER_RAD] -> t in [0, 1]
-      const t = (steerRad + MAX_STEER_RAD) / (2 * MAX_STEER_RAD);
-      const l1Deg = THREE.MathUtils.lerp(L1_MIN_DEG, L1_MAX_DEG, t);
-      const r1Deg = THREE.MathUtils.lerp(R1_MIN_DEG, R1_MAX_DEG, t);
-      return { l1Deg, r1Deg };
-    }
+    const localZAxis = new THREE.Vector3(0, 0, 1);
 
     function updateAngleReadout() {
-      const steerDeg = THREE.MathUtils.radToDeg(currentSteerRad);
-      const sStr = `${steerDeg >= 0 ? '+' : ''}${steerDeg.toFixed(1)}°`;
-      const lStr = `${currentL1Deg >= 0 ? '+' : ''}${currentL1Deg.toFixed(1)}°`;
-      const rStr = `${currentR1Deg >= 0 ? '+' : ''}${currentR1Deg.toFixed(1)}°`;
-      angleReadoutEl.textContent = `ハンドル: ${sStr} | L1: ${lStr} | R1: ${rStr}`;
+      const deg = THREE.MathUtils.radToDeg(currentSteerRad);
+      angleReadoutEl.textContent = `角度: ${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
     }
 
-    function applyLocalZAngle(obj, baseQuat, angleRad) {
+    // ハンドル操舵角（-MAX_STEER_RAD 〜 +MAX_STEER_RAD）から前輪ローカルZ回転角（ラジアン）を計算
+    // steerRad = 0 のときは 0 rad（初期角度を維持）
+    function computeWheelDeltaRad(steerRad, isLeftWheel) {
+      const norm = THREE.MathUtils.clamp(steerRad / MAX_STEER_RAD, -1, 1);
+      if (Math.abs(norm) < 1e-6) return 0;
+
+      // ステア方向に応じて 60°〜121° の範囲へ対応させる
+      // L1: -121°〜-60°、R1: +60°〜+121°
+      if (norm > 0) {
+        // 正方向ステア時：60°から121°へ向かう
+        const magDeg = THREE.MathUtils.lerp(60, 121, norm);
+        return THREE.MathUtils.degToRad(isLeftWheel ? -magDeg : magDeg);
+      } else {
+        // 負方向ステア時：121°から60°へ向かう
+        const t = Math.abs(norm);
+        const magDeg = THREE.MathUtils.lerp(121, 60, t);
+        return THREE.MathUtils.degToRad(isLeftWheel ? -magDeg : magDeg);
+      }
+    }
+
+    function applyLocalZRotation(obj, baseQuat, deltaRad) {
       if (!obj || !baseQuat) return;
-      const localZQuat = new THREE.Quaternion().setFromAxisAngle(LOCAL_Z_AXIS, angleRad);
-      obj.quaternion.copy(baseQuat).multiply(localZQuat);
+      const rotQuat = new THREE.Quaternion().setFromAxisAngle(localZAxis, deltaRad);
+      obj.quaternion.copy(baseQuat).multiply(rotQuat);
     }
 
-    function applySteeringState(steerRad) {
-      currentSteerRad = THREE.MathUtils.clamp(steerRad, -MAX_STEER_RAD, MAX_STEER_RAD);
-      applyLocalZAngle(handleGroup, handleBaseQuat, currentSteerRad);
+    function applyHandleAndWheels(rad) {
+      currentSteerRad = THREE.MathUtils.clamp(rad, -MAX_STEER_RAD, MAX_STEER_RAD);
 
-      const { l1Deg, r1Deg } = computeWheelAnglesFromSteer(currentSteerRad);
-      currentL1Deg = l1Deg;
-      currentR1Deg = r1Deg;
+      applyLocalZRotation(handleGroup, handleBaseQuat, currentSteerRad);
 
-      applyLocalZAngle(wheelLGroup, wheelLBaseQuat, THREE.MathUtils.degToRad(currentL1Deg));
-      applyLocalZAngle(wheelRGroup, wheelRBaseQuat, THREE.MathUtils.degToRad(currentR1Deg));
+      if (leftWheelGroup && leftWheelBaseQuat) {
+        const l1Delta = computeWheelDeltaRad(currentSteerRad, true);
+        applyLocalZRotation(leftWheelGroup, leftWheelBaseQuat, l1Delta);
+      }
+
+      if (rightWheelGroup && rightWheelBaseQuat) {
+        const r1Delta = computeWheelDeltaRad(currentSteerRad, false);
+        applyLocalZRotation(rightWheelGroup, rightWheelBaseQuat, r1Delta);
+      }
 
       updateAngleReadout();
     }
@@ -328,17 +336,17 @@
       }
     }
 
-    function setWheelStatus(hasL, hasR) {
-      wheelStatusEl.classList.remove('found', 'missing');
-      if (hasL && hasR) {
-        wheelStatusEl.textContent = '前輪(L1/R1): 検出済み';
-        wheelStatusEl.classList.add('found');
+    function setWheelsStatus(hasL1, hasR1) {
+      wheelsStatusEl.classList.remove('found', 'missing');
+      if (hasL1 && hasR1) {
+        wheelsStatusEl.textContent = `前輪: ${LEFT_WHEEL_NAME}・${RIGHT_WHEEL_NAME} 検出済み`;
+        wheelsStatusEl.classList.add('found');
       } else {
         const missing = [];
-        if (!hasL) missing.push(WHEEL_L_NAME);
-        if (!hasR) missing.push(WHEEL_R_NAME);
-        wheelStatusEl.textContent = `前輪未検出: ${missing.join(', ')}`;
-        wheelStatusEl.classList.add('missing');
+        if (!hasL1) missing.push(LEFT_WHEEL_NAME);
+        if (!hasR1) missing.push(RIGHT_WHEEL_NAME);
+        wheelsStatusEl.textContent = `前輪未検出: ${missing.join(', ')}`;
+        wheelsStatusEl.classList.add('missing');
       }
     }
 
@@ -431,8 +439,7 @@
       const originWorld = new THREE.Vector3();
       handleGroup.getWorldPosition(originWorld);
 
-      const localZWorld = LOCAL_Z_AXIS
-        .clone()
+      const localZWorld = new THREE.Vector3(0, 0, 1)
         .applyQuaternion(handleBaseQuat)
         .transformDirection(handleGroup.parent ? handleGroup.parent.matrixWorld : new THREE.Matrix4())
         .normalize();
@@ -565,10 +572,10 @@
           handleGroup = null;
           handleMeshes = [];
           handleBaseQuat = null;
-          wheelLGroup = null;
-          wheelLBaseQuat = null;
-          wheelRGroup = null;
-          wheelRBaseQuat = null;
+          leftWheelGroup = null;
+          leftWheelBaseQuat = null;
+          rightWheelGroup = null;
+          rightWheelBaseQuat = null;
           currentSteerRad = 0;
           dragTargetSteerRad = 0;
           mixer = null;
@@ -582,20 +589,20 @@
             handleBaseQuat = handleGroup.quaternion.clone();
             handleMeshes = collectMeshes(handleGroup);
           }
+
+          leftWheelGroup = findObjectByName(currentModel, LEFT_WHEEL_NAME);
+          if (leftWheelGroup) {
+            leftWheelBaseQuat = leftWheelGroup.quaternion.clone();
+          }
+
+          rightWheelGroup = findObjectByName(currentModel, RIGHT_WHEEL_NAME);
+          if (rightWheelGroup) {
+            rightWheelBaseQuat = rightWheelGroup.quaternion.clone();
+          }
+
           setHandleStatus(Boolean(handleGroup));
-
-          wheelLGroup = findObjectByName(currentModel, WHEEL_L_NAME);
-          if (wheelLGroup) {
-            wheelLBaseQuat = wheelLGroup.quaternion.clone();
-          }
-
-          wheelRGroup = findObjectByName(currentModel, WHEEL_R_NAME);
-          if (wheelRGroup) {
-            wheelRBaseQuat = wheelRGroup.quaternion.clone();
-          }
-
-          setWheelStatus(Boolean(wheelLGroup), Boolean(wheelRGroup));
-          applySteeringState(0);
+          setWheelsStatus(Boolean(leftWheelGroup), Boolean(rightWheelGroup));
+          updateAngleReadout();
 
           if (gltf.animations && gltf.animations.length > 0) {
             mixer = new THREE.AnimationMixer(currentModel);
@@ -608,12 +615,14 @@
           console.error(err);
           handleBaseQuat = null;
           handleMeshes = [];
-          wheelLBaseQuat = null;
-          wheelRBaseQuat = null;
+          leftWheelGroup = null;
+          leftWheelBaseQuat = null;
+          rightWheelGroup = null;
+          rightWheelBaseQuat = null;
           currentSteerRad = 0;
           dragTargetSteerRad = 0;
           setHandleStatus(false);
-          setWheelStatus(false, false);
+          setWheelsStatus(false, false);
           updateAngleReadout();
           showError('GLBファイルの読み込みに失敗しました。');
         }
@@ -658,7 +667,6 @@
     function updateHandleRotation(delta) {
       if (!handleGroup || !handleBaseQuat) return;
 
-      let nextRad = currentSteerRad;
       if (isDraggingHandle) {
         pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, 0, Math.min(delta * 10, 1));
 
@@ -668,13 +676,13 @@
           DRAG_MAX_SPEED
         );
         const maxStep = dynamicSpeed * delta;
-        nextRad = moveTowards(currentSteerRad, dragTargetSteerRad, maxStep);
+        const nextRad = moveTowards(currentSteerRad, dragTargetSteerRad, maxStep);
+        applyHandleAndWheels(nextRad);
       } else {
         const returnStep = RETURN_TO_ZERO_SPEED * delta;
-        nextRad = moveTowards(currentSteerRad, 0, returnStep);
+        const nextRad = moveTowards(currentSteerRad, 0, returnStep);
+        applyHandleAndWheels(nextRad);
       }
-
-      applySteeringState(nextRad);
     }
 
     function animate() {
