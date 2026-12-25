@@ -166,7 +166,7 @@
     <input type="file" id="glb-input" accept=".glb,model/gltf-binary" />
     <span class="file-name" id="file-name">ファイル未選択</span>
     <span class="status-badge" id="handle-status">ハンドル: 未確認</span>
-    <span class="status-badge" id="wheels-status">前輪(L1/R1): 未確認</span>
+    <span class="status-badge" id="wheels-status">車輪(R1/R2/L1/L2): 未確認</span>
     <span class="status-badge" id="angle-readout">ハンドル角: 0.0°</span>
   </div>
 
@@ -181,18 +181,15 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
     const TARGET_GROUP_NAME = 'ハンドル';
-    const LEFT_WHEEL_NAME = 'L1';
-    const RIGHT_WHEEL_NAME = 'R1';
+    const WHEEL_NAMES = ['R1', 'R2', 'L1', 'L2'];
 
     // ※2012年式三菱パジェロの実測/公称ステアリングロック角は未確認のため、左右各540°（1.5回転）を仮定値として設定
     const MAX_STEER_DEG = 540;
     const MAX_STEER_RAD = THREE.MathUtils.degToRad(MAX_STEER_DEG);
 
-    // 前輪ローカルZ軸の角度範囲（度）：L1は -121〜-60、R1は 60〜121
-    const L1_MIN_DEG = -121;
-    const L1_MAX_DEG = -60;
-    const R1_MIN_DEG = 60;
-    const R1_MAX_DEG = 121;
+    // 車輪ローカルY軸の最大角度（±40°）
+    const MAX_WHEEL_Y_DEG = 40;
+    const MAX_WHEEL_Y_RAD = THREE.MathUtils.degToRad(MAX_WHEEL_Y_DEG);
 
     // 指を離したときに0°へ戻る一定の角速度（ラジアン/秒）
     const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(150);
@@ -255,15 +252,8 @@
     // ハンドルのローカルZ軸上の累積回転角（0°が初期姿勢）
     let handleLocalZRad = 0;
 
-    let leftWheelGroup = null;
-    // L1のローカルZ軸上の現在角（-121°〜-60°の範囲で rotateZ により増減）
-    let l1LocalZRad = 0;
-    let l1InitLocalZRad = 0;
-
-    let rightWheelGroup = null;
-    // R1のローカルZ軸上の現在角（60°〜121°の範囲で rotateZ により増減）
-    let r1LocalZRad = 0;
-    let r1InitLocalZRad = 0;
+    // 各車輪（R1, R2, L1, L2）の初期姿勢を維持したままローカルY軸の差分回転角を管理
+    let wheelStates = [];
 
     let currentObjectUrl = null;
     let mixer = null;
@@ -290,22 +280,21 @@
       obj.rotateZ(deltaRad);
     }
 
-    // ハンドル操舵角（-MAX_STEER_RAD 〜 +MAX_STEER_RAD）から
-    // L1（-121°〜-60°）と R1（60°〜121°）の目標ローカルZ角度（ラジアン）を求める
-    function getTargetWheelLocalZRad(steerRad, isLeftWheel) {
-      // steerRad = -MAX_STEER_RAD -> t = 0, steerRad = 0 -> t = 0.5, steerRad = +MAX_STEER_RAD -> t = 1
-      const t = THREE.MathUtils.clamp((steerRad / MAX_STEER_RAD + 1) * 0.5, 0, 1);
-      if (isLeftWheel) {
-        // L1: Z -121〜-60°（t=0で-121°、t=1で-60°）
-        return THREE.MathUtils.degToRad(THREE.MathUtils.lerp(L1_MIN_DEG, L1_MAX_DEG, t));
-      } else {
-        // R1: Z 121〜60°（t=0で121°、t=1で60°）
-        return THREE.MathUtils.degToRad(THREE.MathUtils.lerp(R1_MAX_DEG, R1_MIN_DEG, t));
-      }
+    // オブジェクトのローカルY軸上を rotateY で差分回転させる
+    function rotateObjectLocalY(obj, deltaRad) {
+      if (!obj || Math.abs(deltaRad) < 1e-9) return;
+      obj.rotateY(deltaRad);
     }
 
-    // ハンドルと前輪（L1, R1）をそれぞれのローカルZ軸で rotateZ により目標角度へ更新する
-    // ※初期姿勢をリセットせず、現在値からの差分だけを rotateZ で適用する
+    // ハンドル操舵角（-MAX_STEER_RAD 〜 +MAX_STEER_RAD）から
+    // 車輪ローカルY軸の目標回転角（-MAX_WHEEL_Y_RAD 〜 +MAX_WHEEL_Y_RAD）を求める
+    function getTargetWheelLocalYRad(steerRad) {
+      const norm = THREE.MathUtils.clamp(steerRad / MAX_STEER_RAD, -1, 1);
+      return THREE.MathUtils.clamp(norm * MAX_WHEEL_Y_RAD, -MAX_WHEEL_Y_RAD, MAX_WHEEL_Y_RAD);
+    }
+
+    // ハンドルと車輪（R1, R2, L1, L2）をそれぞれのローカル軸で差分回転させて更新する
+    // ※初期姿勢を強制的に変えずに維持し、現在角度からの差分のみを適用する
     function applyHandleAndWheels(targetHandleRad) {
       const clampedHandleRad = THREE.MathUtils.clamp(targetHandleRad, -MAX_STEER_RAD, MAX_STEER_RAD);
       const handleDelta = clampedHandleRad - handleLocalZRad;
@@ -314,31 +303,18 @@
       }
       handleLocalZRad = clampedHandleRad;
 
-      if (leftWheelGroup) {
-        const targetL1 = getTargetWheelLocalZRad(handleLocalZRad, true);
-        const clampedTargetL1 = THREE.MathUtils.clamp(
-          targetL1,
-          THREE.MathUtils.degToRad(L1_MIN_DEG),
-          THREE.MathUtils.degToRad(L1_MAX_DEG)
+      const targetWheelYRad = getTargetWheelLocalYRad(handleLocalZRad);
+      for (const ws of wheelStates) {
+        if (!ws.group) continue;
+        const clampedTargetY = THREE.MathUtils.clamp(
+          targetWheelYRad,
+          -MAX_WHEEL_Y_RAD,
+          MAX_WHEEL_Y_RAD
         );
-        const l1Delta = clampedTargetL1 - l1LocalZRad;
-        if (Math.abs(l1Delta) > 1e-9) {
-          rotateObjectLocalZ(leftWheelGroup, l1Delta);
-          l1LocalZRad += l1Delta;
-        }
-      }
-
-      if (rightWheelGroup) {
-        const targetR1 = getTargetWheelLocalZRad(handleLocalZRad, false);
-        const clampedTargetR1 = THREE.MathUtils.clamp(
-          targetR1,
-          THREE.MathUtils.degToRad(R1_MIN_DEG),
-          THREE.MathUtils.degToRad(R1_MAX_DEG)
-        );
-        const r1Delta = clampedTargetR1 - r1LocalZRad;
-        if (Math.abs(r1Delta) > 1e-9) {
-          rotateObjectLocalZ(rightWheelGroup, r1Delta);
-          r1LocalZRad += r1Delta;
+        const yDelta = clampedTargetY - ws.appliedYRad;
+        if (Math.abs(yDelta) > 1e-9) {
+          rotateObjectLocalY(ws.group, yDelta);
+          ws.appliedYRad += yDelta;
         }
       }
 
@@ -356,16 +332,16 @@
       }
     }
 
-    function setWheelsStatus(hasL1, hasR1) {
+    function setWheelsStatus(foundNames, missingNames) {
       wheelsStatusEl.classList.remove('found', 'missing');
-      if (hasL1 && hasR1) {
-        wheelsStatusEl.textContent = `前輪: ${LEFT_WHEEL_NAME}・${RIGHT_WHEEL_NAME} 検出済み`;
+      if (foundNames.length === WHEEL_NAMES.length) {
+        wheelsStatusEl.textContent = `車輪: ${WHEEL_NAMES.join('/')} 検出済み`;
         wheelsStatusEl.classList.add('found');
+      } else if (foundNames.length > 0) {
+        wheelsStatusEl.textContent = `車輪: ${foundNames.join('/')} 検出 (未検出: ${missingNames.join(',')})`;
+        wheelsStatusEl.classList.add('missing');
       } else {
-        const missing = [];
-        if (!hasL1) missing.push(LEFT_WHEEL_NAME);
-        if (!hasR1) missing.push(RIGHT_WHEEL_NAME);
-        wheelsStatusEl.textContent = `前輪未検出: ${missing.join(', ')}`;
+        wheelsStatusEl.textContent = `車輪未検出: ${WHEEL_NAMES.join(', ')}`;
         wheelsStatusEl.classList.add('missing');
       }
     }
@@ -589,13 +565,7 @@
           handleMeshes = [];
           handleLocalZRad = 0;
 
-          leftWheelGroup = null;
-          l1LocalZRad = 0;
-          l1InitLocalZRad = 0;
-
-          rightWheelGroup = null;
-          r1LocalZRad = 0;
-          r1InitLocalZRad = 0;
+          wheelStates = [];
 
           dragTargetHandleRad = 0;
           mixer = null;
@@ -609,21 +579,25 @@
             handleMeshes = collectMeshes(handleGroup);
           }
 
-          leftWheelGroup = findObjectByName(currentModel, LEFT_WHEEL_NAME);
-          if (leftWheelGroup) {
-            // モデルの初期ローカルZ回転を基準値として記録（初期姿勢は変更しない）
-            l1InitLocalZRad = leftWheelGroup.rotation.z;
-            l1LocalZRad = l1InitLocalZRad;
-          }
-
-          rightWheelGroup = findObjectByName(currentModel, RIGHT_WHEEL_NAME);
-          if (rightWheelGroup) {
-            r1InitLocalZRad = rightWheelGroup.rotation.z;
-            r1LocalZRad = r1InitLocalZRad;
+          const foundNames = [];
+          const missingNames = [];
+          for (const name of WHEEL_NAMES) {
+            const group = findObjectByName(currentModel, name);
+            if (group) {
+              foundNames.push(name);
+              // モデルの初期角度は変更せずそのまま維持し、追加したローカルY回転量のみを記録
+              wheelStates.push({
+                name,
+                group,
+                appliedYRad: 0
+              });
+            } else {
+              missingNames.push(name);
+            }
           }
 
           setHandleStatus(Boolean(handleGroup));
-          setWheelsStatus(Boolean(leftWheelGroup), Boolean(rightWheelGroup));
+          setWheelsStatus(foundNames, missingNames);
           updateAngleReadout();
 
           if (gltf.animations && gltf.animations.length > 0) {
@@ -637,11 +611,10 @@
           console.error(err);
           handleMeshes = [];
           handleLocalZRad = 0;
-          l1LocalZRad = 0;
-          r1LocalZRad = 0;
+          wheelStates = [];
           dragTargetHandleRad = 0;
           setHandleStatus(false);
-          setWheelsStatus(false, false);
+          setWheelsStatus([], WHEEL_NAMES);
           updateAngleReadout();
           showError('GLBファイルの読み込みに失敗しました。');
         }
