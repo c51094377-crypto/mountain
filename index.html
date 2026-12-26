@@ -276,8 +276,8 @@
     let pointerAngularSpeed = 0;
     let dragTargetHandleRad = 0;
 
-    const BLUE_COLOR = new THREE.Color(0x1d8bff);
-    const BLUE_EMISSIVE = new THREE.Color(0x0066ff);
+    const BLUE_COLOR = new THREE.Color(0x0077ff);
+    const BLUE_EMISSIVE = new THREE.Color(0x0088ff);
 
     function updateAngleReadout() {
       const deg = THREE.MathUtils.radToDeg(handleLocalZRad);
@@ -331,7 +331,7 @@
       updateAngleReadout();
     }
 
-    // 点滅灯1・点滅灯2をパトランプ風に青色点滅させる
+    // 点滅灯1・点滅灯2を大型レッカー車らしく激しい青色ストロボ点滅させる
     function setupBeacons(root) {
       beaconItems = [];
       const foundNames = [];
@@ -347,7 +347,6 @@
           if (obj.isMesh && obj.material) {
             const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
             for (const mat of mats) {
-              // 他メッシュと共有されている場合はクローンして安全に青色点滅させる
               const cloned = mat.clone();
               if ('color' in cloned && cloned.color) {
                 cloned.color.copy(BLUE_COLOR);
@@ -362,8 +361,8 @@
           }
         });
 
-        // パトランプ風の点滅用ポイントライトを追加
-        const light = new THREE.PointLight(0x1d8bff, 0, 4.5);
+        // 強い青色ポイントライト（大型レッカー車の照明演出）
+        const light = new THREE.PointLight(0x0088ff, 0, 8.0);
         group.add(light);
 
         beaconItems.push({
@@ -371,13 +370,14 @@
           group,
           materials,
           light,
-          phaseOffset: i * Math.PI * 0.5
+          // 点滅灯1と点滅灯2を交互に激しくフラッシュさせる位相差
+          phaseOffset: i * 0.5
         });
       }
 
       beaconStatusEl.classList.remove('found', 'missing');
       if (foundNames.length > 0) {
-        beaconStatusEl.textContent = `点滅灯: ${foundNames.join('・')} 青色点滅中`;
+        beaconStatusEl.textContent = `点滅灯: ${foundNames.join('・')} 激しく青色点滅中`;
         beaconStatusEl.classList.add('found');
       } else {
         beaconStatusEl.textContent = `点滅灯: 未検出 (${BEACON_NAMES.join('/')})`;
@@ -385,22 +385,30 @@
       }
     }
 
+    // 2連フラッシュ（ダブルストロボ）＋高周波の激しい点滅パターン（0.0 〜 1.0）
+    function computeStrobeFlash(t, phaseOffset) {
+      const cycle = ((t * 4.2 + phaseOffset) % 1 + 1) % 1; // 1サイクル約0.24秒の高速点滅
+      // 1発目の鋭い閃光（0.00〜0.14）
+      const pulse1 = cycle < 0.14 ? Math.sin((cycle / 0.14) * Math.PI) : 0;
+      // 2発目の鋭い閃光（0.18〜0.32）
+      const pulse2 = cycle >= 0.18 && cycle < 0.32 ? Math.sin(((cycle - 0.18) / 0.14) * Math.PI) : 0;
+      return Math.min(1.0, Math.pow(Math.max(pulse1, pulse2), 0.65));
+    }
+
     function updateBeacons(delta) {
       if (beaconItems.length === 0) return;
       elapsedBeaconTime += delta;
 
       for (const item of beaconItems) {
-        // パトランプ風のシャープなフラッシュ波形（0.0 〜 1.0）
-        const wave = Math.sin(elapsedBeaconTime * 9.0 + item.phaseOffset);
-        const flashStrength = Math.pow(Math.max(0, wave), 2.2);
+        const flashStrength = computeStrobeFlash(elapsedBeaconTime, item.phaseOffset);
 
         for (const mat of item.materials) {
           if ('emissiveIntensity' in mat) {
-            mat.emissiveIntensity = 0.25 + flashStrength * 3.2;
+            mat.emissiveIntensity = 0.05 + flashStrength * 7.5;
           }
         }
         if (item.light) {
-          item.light.intensity = flashStrength * 3.5;
+          item.light.intensity = flashStrength * 9.0;
         }
       }
     }
