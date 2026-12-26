@@ -167,6 +167,7 @@
     <span class="file-name" id="file-name">ファイル未選択</span>
     <span class="status-badge" id="handle-status">ハンドル: 未確認</span>
     <span class="status-badge" id="wheels-status">車輪(R1/R2/L1/L2): 未確認</span>
+    <span class="status-badge" id="beacon-status">点滅灯(1/2): 未確認</span>
     <span class="status-badge" id="angle-readout">ハンドル角: 0.0°</span>
   </div>
 
@@ -182,9 +183,10 @@
 
     const TARGET_GROUP_NAME = 'ハンドル';
     const WHEEL_NAMES = ['R1', 'R2', 'L1', 'L2'];
+    const BEACON_NAMES = ['点滅灯1', '点滅灯2'];
 
-    // ※2012年式三菱パジェロの実測/公称ステアリングロック角は未確認のため、左右各540°（1.5回転）を仮定値として設定
-    const MAX_STEER_DEG = 540;
+    // ※SCANIA 5輪トラックの実測/公称ロック角は未確認のため、大型商用車参考の左右各630°を仮定値として設定
+    const MAX_STEER_DEG = 630;
     const MAX_STEER_RAD = THREE.MathUtils.degToRad(MAX_STEER_DEG);
 
     // 車輪ローカルY軸の最大角度（±40°）
@@ -204,6 +206,7 @@
     const fileNameEl = document.getElementById('file-name');
     const handleStatusEl = document.getElementById('handle-status');
     const wheelsStatusEl = document.getElementById('wheels-status');
+    const beaconStatusEl = document.getElementById('beacon-status');
     const angleReadoutEl = document.getElementById('angle-readout');
     const errorMsgEl = document.getElementById('error-msg');
     const dropOverlay = document.getElementById('drop-overlay');
@@ -255,6 +258,10 @@
     // 各車輪（R1, R2, L1, L2）の初期姿勢を維持したままローカルY軸の差分回転角を管理
     let wheelStates = [];
 
+    // 点滅灯（点滅灯1, 点滅灯2）用ステート
+    let beaconItems = [];
+    let elapsedBeaconTime = 0;
+
     let currentObjectUrl = null;
     let mixer = null;
     const clock = new THREE.Clock();
@@ -268,6 +275,9 @@
     let prevMoveTimeMs = null;
     let pointerAngularSpeed = 0;
     let dragTargetHandleRad = 0;
+
+    const BLUE_COLOR = new THREE.Color(0x1d8bff);
+    const BLUE_EMISSIVE = new THREE.Color(0x0066ff);
 
     function updateAngleReadout() {
       const deg = THREE.MathUtils.radToDeg(handleLocalZRad);
@@ -319,6 +329,80 @@
       }
 
       updateAngleReadout();
+    }
+
+    // 点滅灯1・点滅灯2をパトランプ風に青色点滅させる
+    function setupBeacons(root) {
+      beaconItems = [];
+      const foundNames = [];
+
+      for (let i = 0; i < BEACON_NAMES.length; i++) {
+        const name = BEACON_NAMES[i];
+        const group = findObjectByName(root, name);
+        if (!group) continue;
+
+        foundNames.push(name);
+        const materials = [];
+        group.traverse((obj) => {
+          if (obj.isMesh && obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) {
+              // 他メッシュと共有されている場合はクローンして安全に青色点滅させる
+              const cloned = mat.clone();
+              if ('color' in cloned && cloned.color) {
+                cloned.color.copy(BLUE_COLOR);
+              }
+              if ('emissive' in cloned && cloned.emissive) {
+                cloned.emissive.copy(BLUE_EMISSIVE);
+                cloned.emissiveIntensity = 0;
+              }
+              materials.push(cloned);
+            }
+            obj.material = Array.isArray(obj.material) ? materials : materials[0];
+          }
+        });
+
+        // パトランプ風の点滅用ポイントライトを追加
+        const light = new THREE.PointLight(0x1d8bff, 0, 4.5);
+        group.add(light);
+
+        beaconItems.push({
+          name,
+          group,
+          materials,
+          light,
+          phaseOffset: i * Math.PI * 0.5
+        });
+      }
+
+      beaconStatusEl.classList.remove('found', 'missing');
+      if (foundNames.length > 0) {
+        beaconStatusEl.textContent = `点滅灯: ${foundNames.join('・')} 青色点滅中`;
+        beaconStatusEl.classList.add('found');
+      } else {
+        beaconStatusEl.textContent = `点滅灯: 未検出 (${BEACON_NAMES.join('/')})`;
+        beaconStatusEl.classList.add('missing');
+      }
+    }
+
+    function updateBeacons(delta) {
+      if (beaconItems.length === 0) return;
+      elapsedBeaconTime += delta;
+
+      for (const item of beaconItems) {
+        // パトランプ風のシャープなフラッシュ波形（0.0 〜 1.0）
+        const wave = Math.sin(elapsedBeaconTime * 9.0 + item.phaseOffset);
+        const flashStrength = Math.pow(Math.max(0, wave), 2.2);
+
+        for (const mat of item.materials) {
+          if ('emissiveIntensity' in mat) {
+            mat.emissiveIntensity = 0.25 + flashStrength * 3.2;
+          }
+        }
+        if (item.light) {
+          item.light.intensity = flashStrength * 3.5;
+        }
+      }
     }
 
     function setHandleStatus(found) {
@@ -566,6 +650,8 @@
           handleLocalZRad = 0;
 
           wheelStates = [];
+          beaconItems = [];
+          elapsedBeaconTime = 0;
 
           dragTargetHandleRad = 0;
           mixer = null;
@@ -596,6 +682,8 @@
             }
           }
 
+          setupBeacons(currentModel);
+
           setHandleStatus(Boolean(handleGroup));
           setWheelsStatus(foundNames, missingNames);
           updateAngleReadout();
@@ -612,6 +700,7 @@
           handleMeshes = [];
           handleLocalZRad = 0;
           wheelStates = [];
+          beaconItems = [];
           dragTargetHandleRad = 0;
           setHandleStatus(false);
           setWheelsStatus([], WHEEL_NAMES);
@@ -682,6 +771,7 @@
       const delta = Math.min(clock.getDelta(), 0.05);
 
       updateHandleRotation(delta);
+      updateBeacons(delta);
 
       if (mixer) {
         mixer.update(delta);
