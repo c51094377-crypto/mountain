@@ -77,7 +77,7 @@
     .file-name {
       font-size: 13px;
       color: #cbd5e1;
-      max-width: 200px;
+      max-width: 220px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -110,8 +110,8 @@
       z-index: 10;
       font-size: 12px;
       color: #94a3b8;
-      background: rgba(24, 27, 34, 0.8);
-      padding: 6px 14px;
+      background: rgba(24, 27, 34, 0.75);
+      padding: 6px 12px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.08);
       pointer-events: none;
@@ -168,15 +168,13 @@
     <span class="status-badge" id="handle-status">ハンドル: 未確認</span>
     <span class="status-badge" id="wheels-status">車輪(R1/R2/L1/L2): 未確認</span>
     <span class="status-badge" id="beacon-status">点滅灯(1/2): 未確認</span>
-    <span class="status-badge" id="parts-status">旋回1/アーム1〜3: 未確認</span>
-    <span class="status-badge" id="mode-readout">移動対象: アーム2・3両方</span>
     <span class="status-badge" id="angle-readout">ハンドル角: 0.0°</span>
   </div>
 
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">ハンドルドラッグ / Q・E: 旋回1(Z) / R・F: アーム1回転(X) / 1: アーム2 / 2: アーム3 / W: 伸長 / S: 初期座標へ戻す</div>
+  <div class="hint">ハンドルをドラッグ（速く回すと速く追従・離すと一定速度で0°復帰） / 左ドラッグ: 視点回転 / 右ドラッグ: 平行移動 / スクロール: ズーム</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -187,15 +185,6 @@
     const WHEEL_NAMES = ['R1', 'R2', 'L1', 'L2'];
     const BEACON_NAMES = ['点滅灯1', '点滅灯2'];
 
-    const SWING_GROUP_NAME = '旋回1';
-    const ARM1_GROUP_NAME = 'アーム1';
-    const ARM2_GROUP_NAME = 'アーム2';
-    const ARM3_GROUP_NAME = 'アーム3';
-
-    // アーム2・アーム3の初期座標からの最大ローカルY移動量
-    const ARM2_MAX_Y = 5.306;
-    const ARM3_MAX_Y = 5.132;
-
     // ※SCANIA 5輪トラックの実測/公称ロック角は未確認のため、大型商用車参考の左右各630°を仮定値として設定
     const MAX_STEER_DEG = 630;
     const MAX_STEER_RAD = THREE.MathUtils.degToRad(MAX_STEER_DEG);
@@ -205,16 +194,12 @@
     const MAX_WHEEL_Y_RAD = THREE.MathUtils.degToRad(MAX_WHEEL_Y_DEG);
 
     // 指を離したときに0°へ戻る一定の角速度（ラジアン/秒）
-    const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(55);
+    const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(150);
 
-    // ドラッグ中のポインタ速度に応じた回転増幅係数と上限
-    const POINTER_SPEED_GAIN = 1.65;
-    const MAX_DRAG_STEP_RAD = THREE.MathUtils.degToRad(45);
-
-    // 75t大型レッカー車に合わせたさらに重厚・ゆっくりなローカル操作速度
-    const SWING_ROTATE_SPEED = THREE.MathUtils.degToRad(6);  // 旋回1 ローカルZ（度/秒相当）
-    const ARM1_ROTATE_SPEED = THREE.MathUtils.degToRad(5);   // アーム1 ローカルX（度/秒相当）
-    const ARM_MOVE_Y_SPEED = 0.12;                             // アーム2・3 ローカルY移動（ユニット/秒）
+    // ドラッグ中：指の速さに応じて変化する角速度の下限・上限（ラジアン/秒）と倍率
+    const DRAG_MIN_SPEED = THREE.MathUtils.degToRad(45);
+    const DRAG_MAX_SPEED = THREE.MathUtils.degToRad(720);
+    const DRAG_SPEED_MULTIPLIER = 1.6;
 
     const container = document.getElementById('canvas-container');
     const fileInput = document.getElementById('glb-input');
@@ -222,8 +207,6 @@
     const handleStatusEl = document.getElementById('handle-status');
     const wheelsStatusEl = document.getElementById('wheels-status');
     const beaconStatusEl = document.getElementById('beacon-status');
-    const partsStatusEl = document.getElementById('parts-status');
-    const modeReadoutEl = document.getElementById('mode-readout');
     const angleReadoutEl = document.getElementById('angle-readout');
     const errorMsgEl = document.getElementById('error-msg');
     const dropOverlay = document.getElementById('drop-overlay');
@@ -250,9 +233,9 @@
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.rotateSpeed = 0.5;
-    controls.zoomSpeed = 0.6;
-    controls.panSpeed = 0.5;
+    controls.rotateSpeed = 0.65;
+    controls.zoomSpeed = 0.75;
+    controls.panSpeed = 0.65;
 
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
     scene.add(hemiLight);
@@ -269,29 +252,19 @@
 
     let handleGroup = null;
     let handleMeshes = [];
+    // ハンドルのローカルZ軸上の累積回転角（0°が初期姿勢）
     let handleLocalZRad = 0;
 
+    // 各車輪（R1, R2, L1, L2）の初期姿勢を維持したままローカルY軸の差分回転角を管理
     let wheelStates = [];
+
+    // 点滅灯（点滅灯1, 点滅灯2）用ステート
     let beaconItems = [];
     let elapsedBeaconTime = 0;
-
-    let swing1Group = null;
-    let arm1Group = null;
-    let arm2Group = null;
-    let arm3Group = null;
-
-    // 初期座標からのローカルYオフセット（0 〜 maxY の範囲で管理し、初期座標よりマイナスには行かない）
-    let arm2OffsetY = 0;
-    let arm3OffsetY = 0;
-
-    // 'both' (既定: アーム2・3両方) | 'arm2' (1押下) | 'arm3' (2押下)
-    let selectedMoveTarget = 'both';
 
     let currentObjectUrl = null;
     let mixer = null;
     const clock = new THREE.Clock();
-
-    const pressedKeys = new Set();
 
     // ハンドル直接ドラッグ用ステート
     const raycaster = new THREE.Raycaster();
@@ -299,48 +272,39 @@
     let isDraggingHandle = false;
     let activePointerId = null;
     let prevPointerAngle = null;
-    let prevPointerMoveTimeMs = null;
-    let pointerAngularSpeed = 0; // rad/s
+    let prevMoveTimeMs = null;
+    let pointerAngularSpeed = 0;
+    let dragTargetHandleRad = 0;
 
-    const BLUE_COLOR = new THREE.Color(0x0077ff);
-    const BLUE_EMISSIVE = new THREE.Color(0x0088ff);
-
-    function updateModeReadout() {
-      if (selectedMoveTarget === 'arm2') {
-        modeReadoutEl.textContent = '移動対象: アーム2 (1)';
-      } else if (selectedMoveTarget === 'arm3') {
-        modeReadoutEl.textContent = '移動対象: アーム3 (2)';
-      } else {
-        modeReadoutEl.textContent = '移動対象: アーム2・3両方';
-      }
-    }
+    const BLUE_COLOR = new THREE.Color(0x1e90ff);
+    const BLUE_EMISSIVE = new THREE.Color(0x0077ff);
 
     function updateAngleReadout() {
       const deg = THREE.MathUtils.radToDeg(handleLocalZRad);
       angleReadoutEl.textContent = `ハンドル角: ${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
     }
 
-    // 初期角度・位置をリセットせず、ローカル軸で直接差分操作する
+    // オブジェクトのローカルZ軸上を rotateZ で差分回転させる
     function rotateObjectLocalZ(obj, deltaRad) {
       if (!obj || Math.abs(deltaRad) < 1e-9) return;
       obj.rotateZ(deltaRad);
     }
 
-    function rotateObjectLocalX(obj, deltaRad) {
+    // オブジェクトのローカルY軸上を rotateY で差分回転させる
+    function rotateObjectLocalY(obj, deltaRad) {
       if (!obj || Math.abs(deltaRad) < 1e-9) return;
-      obj.rotateX(deltaRad);
+      obj.rotateY(deltaRad);
     }
 
-    function moveObjectLocalY(obj, deltaY) {
-      if (!obj || Math.abs(deltaY) < 1e-9) return;
-      obj.translateY(deltaY);
-    }
-
+    // ハンドル操舵角（-MAX_STEER_RAD 〜 +MAX_STEER_RAD）から
+    // 車輪ローカルY軸の目標回転角（-MAX_WHEEL_Y_RAD 〜 +MAX_WHEEL_Y_RAD）を求める
     function getTargetWheelLocalYRad(steerRad) {
       const norm = THREE.MathUtils.clamp(steerRad / MAX_STEER_RAD, -1, 1);
       return THREE.MathUtils.clamp(norm * MAX_WHEEL_Y_RAD, -MAX_WHEEL_Y_RAD, MAX_WHEEL_Y_RAD);
     }
 
+    // ハンドルと車輪（R1, R2, L1, L2）をそれぞれのローカル軸で差分回転させて更新する
+    // ※初期姿勢を強制的に変えずに維持し、現在角度からの差分のみを適用する
     function applyHandleAndWheels(targetHandleRad) {
       const clampedHandleRad = THREE.MathUtils.clamp(targetHandleRad, -MAX_STEER_RAD, MAX_STEER_RAD);
       const handleDelta = clampedHandleRad - handleLocalZRad;
@@ -367,6 +331,7 @@
       updateAngleReadout();
     }
 
+    // 点滅灯1・点滅灯2を大型レッカー車風の激しい青色ストロボ点滅に設定
     function setupBeacons(root) {
       beaconItems = [];
       const foundNames = [];
@@ -396,7 +361,7 @@
           }
         });
 
-        const light = new THREE.PointLight(0x0088ff, 0, 8.0);
+        const light = new THREE.PointLight(0x1e90ff, 0, 8.0);
         group.add(light);
 
         beaconItems.push({
@@ -404,13 +369,13 @@
           group,
           materials,
           light,
-          phaseOffset: i * 0.5
+          phaseOffset: i * 0.5 // 0.0 と 0.5 で交互に激しくフラッシュ
         });
       }
 
       beaconStatusEl.classList.remove('found', 'missing');
       if (foundNames.length > 0) {
-        beaconStatusEl.textContent = `点滅灯: ${foundNames.join('・')} 激しく青色点滅中`;
+        beaconStatusEl.textContent = `点滅灯: ${foundNames.join('・')} 激しめ点滅中`;
         beaconStatusEl.classList.add('found');
       } else {
         beaconStatusEl.textContent = `点滅灯: 未検出 (${BEACON_NAMES.join('/')})`;
@@ -418,27 +383,37 @@
       }
     }
 
-    function computeStrobeFlash(t, phaseOffset) {
-      const cycle = ((t * 4.2 + phaseOffset) % 1 + 1) % 1;
-      const pulse1 = cycle < 0.14 ? Math.sin((cycle / 0.14) * Math.PI) : 0;
-      const pulse2 = cycle >= 0.18 && cycle < 0.32 ? Math.sin(((cycle - 0.18) / 0.14) * Math.PI) : 0;
-      return Math.min(1.0, Math.pow(Math.max(pulse1, pulse2), 0.65));
+    // 1周期（0.0〜1.0）の中で2連発（ダブルフラッシュ）する激しいストロボ波形
+    function getDoubleFlashStrength(cyclePos) {
+      const p = ((cyclePos % 1) + 1) % 1;
+      // 1発目: 0.00〜0.12、2発目: 0.18〜0.30（残りは素早く消灯してコントラストを強調）
+      if (p < 0.12) {
+        return Math.sin((p / 0.12) * Math.PI);
+      }
+      if (p >= 0.18 && p < 0.30) {
+        return Math.sin(((p - 0.18) / 0.12) * Math.PI);
+      }
+      return 0;
     }
 
     function updateBeacons(delta) {
       if (beaconItems.length === 0) return;
       elapsedBeaconTime += delta;
 
+      // 1秒あたり約3.6サイクルの高速ストロボ
+      const baseCycle = elapsedBeaconTime * 3.6;
+
       for (const item of beaconItems) {
-        const flashStrength = computeStrobeFlash(elapsedBeaconTime, item.phaseOffset);
+        const flash = getDoubleFlashStrength(baseCycle + item.phaseOffset);
+        const sharpFlash = Math.pow(flash, 0.65);
 
         for (const mat of item.materials) {
           if ('emissiveIntensity' in mat) {
-            mat.emissiveIntensity = 0.05 + flashStrength * 7.5;
+            mat.emissiveIntensity = 0.05 + sharpFlash * 8.5;
           }
         }
         if (item.light) {
-          item.light.intensity = flashStrength * 9.0;
+          item.light.intensity = sharpFlash * 9.0;
         }
       }
     }
@@ -465,28 +440,6 @@
       } else {
         wheelsStatusEl.textContent = `車輪未検出: ${WHEEL_NAMES.join(', ')}`;
         wheelsStatusEl.classList.add('missing');
-      }
-    }
-
-    function setPartsStatus() {
-      const targetNames = [SWING_GROUP_NAME, ARM1_GROUP_NAME, ARM2_GROUP_NAME, ARM3_GROUP_NAME];
-      const found = [];
-      const missing = [];
-      if (swing1Group) found.push(SWING_GROUP_NAME); else missing.push(SWING_GROUP_NAME);
-      if (arm1Group) found.push(ARM1_GROUP_NAME); else missing.push(ARM1_GROUP_NAME);
-      if (arm2Group) found.push(ARM2_GROUP_NAME); else missing.push(ARM2_GROUP_NAME);
-      if (arm3Group) found.push(ARM3_GROUP_NAME); else missing.push(ARM3_GROUP_NAME);
-
-      partsStatusEl.classList.remove('found', 'missing');
-      if (found.length === targetNames.length) {
-        partsStatusEl.textContent = '旋回1・アーム1〜3: 検出済み';
-        partsStatusEl.classList.add('found');
-      } else if (found.length > 0) {
-        partsStatusEl.textContent = `検出: ${found.join('/')} (未検出: ${missing.join(',')})`;
-        partsStatusEl.classList.add('missing');
-      } else {
-        partsStatusEl.textContent = '旋回1・アーム1〜3: 未検出';
-        partsStatusEl.classList.add('missing');
       }
     }
 
@@ -613,7 +566,7 @@
       isDraggingHandle = false;
       activePointerId = null;
       prevPointerAngle = null;
-      prevPointerMoveTimeMs = null;
+      prevMoveTimeMs = null;
       pointerAngularSpeed = 0;
       controls.enabled = true;
       container.classList.remove('dragging-handle');
@@ -629,8 +582,9 @@
           isDraggingHandle = true;
           activePointerId = e.pointerId;
           prevPointerAngle = angle;
-          prevPointerMoveTimeMs = performance.now();
+          prevMoveTimeMs = performance.now();
           pointerAngularSpeed = 0;
+          dragTargetHandleRad = handleLocalZRad;
           controls.enabled = false;
           container.classList.add('dragging-handle');
           renderer.domElement.setPointerCapture(e.pointerId);
@@ -640,28 +594,22 @@
 
     renderer.domElement.addEventListener('pointermove', (e) => {
       if (isDraggingHandle && e.pointerId === activePointerId) {
-        const nextAngle = getHandleLocalPointerAngle(e.clientX, e.clientY);
         const nowMs = performance.now();
+        const nextAngle = getHandleLocalPointerAngle(e.clientX, e.clientY);
         if (nextAngle !== null && prevPointerAngle !== null) {
           const deltaAngle = normalizeAngleDelta(nextAngle - prevPointerAngle);
-          const dtSec = prevPointerMoveTimeMs !== null
-            ? Math.max((nowMs - prevPointerMoveTimeMs) / 1000, 1 / 120)
-            : 1 / 60;
+          const dtSec = prevMoveTimeMs !== null ? Math.max((nowMs - prevMoveTimeMs) / 1000, 0.004) : 0.016;
+          const instantSpeed = Math.abs(deltaAngle) / dtSec;
+
+          pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, instantSpeed, 0.5);
 
           prevPointerAngle = nextAngle;
-          prevPointerMoveTimeMs = nowMs;
-
-          // ポインタの動かす速さ（rad/s）に応じて回転速度を上げる（速いほど追従ステップが大きくなる）
-          const instantSpeed = Math.abs(deltaAngle) / dtSec;
-          pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, instantSpeed, 0.45);
-          const speedBoost = 1 + Math.min(pointerAngularSpeed * 0.12, POINTER_SPEED_GAIN);
-          const scaledStep = THREE.MathUtils.clamp(
-            deltaAngle * speedBoost,
-            -MAX_DRAG_STEP_RAD,
-            MAX_DRAG_STEP_RAD
+          prevMoveTimeMs = nowMs;
+          dragTargetHandleRad = THREE.MathUtils.clamp(
+            dragTargetHandleRad + deltaAngle,
+            -MAX_STEER_RAD,
+            MAX_STEER_RAD
           );
-
-          applyHandleAndWheels(handleLocalZRad + scaledStep);
         }
         return;
       }
@@ -683,28 +631,7 @@
 
     renderer.domElement.addEventListener('pointerup', onPointerRelease);
     renderer.domElement.addEventListener('pointercancel', onPointerRelease);
-    window.addEventListener('blur', () => {
-      stopHandleDrag();
-      pressedKeys.clear();
-    });
-
-    window.addEventListener('keydown', (e) => {
-      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
-      const key = e.key.toLowerCase();
-      pressedKeys.add(key);
-
-      if (key === '1') {
-        selectedMoveTarget = selectedMoveTarget === 'arm2' ? 'both' : 'arm2';
-        updateModeReadout();
-      } else if (key === '2') {
-        selectedMoveTarget = selectedMoveTarget === 'arm3' ? 'both' : 'arm3';
-        updateModeReadout();
-      }
-    });
-
-    window.addEventListener('keyup', (e) => {
-      pressedKeys.delete(e.key.toLowerCase());
-    });
+    window.addEventListener('blur', stopHandleDrag);
 
     function loadGlbFile(file) {
       if (!file) return;
@@ -739,14 +666,7 @@
           beaconItems = [];
           elapsedBeaconTime = 0;
 
-          swing1Group = null;
-          arm1Group = null;
-          arm2Group = null;
-          arm3Group = null;
-          arm2OffsetY = 0;
-          arm3OffsetY = 0;
-          selectedMoveTarget = 'both';
-
+          dragTargetHandleRad = 0;
           mixer = null;
 
           currentModel = gltf.scene;
@@ -764,6 +684,7 @@
             const group = findObjectByName(currentModel, name);
             if (group) {
               foundNames.push(name);
+              // モデルの初期角度は変更せずそのまま維持し、追加したローカルY回転量のみを記録
               wheelStates.push({
                 name,
                 group,
@@ -774,17 +695,10 @@
             }
           }
 
-          swing1Group = findObjectByName(currentModel, SWING_GROUP_NAME);
-          arm1Group = findObjectByName(currentModel, ARM1_GROUP_NAME);
-          arm2Group = findObjectByName(currentModel, ARM2_GROUP_NAME);
-          arm3Group = findObjectByName(currentModel, ARM3_GROUP_NAME);
-
           setupBeacons(currentModel);
 
           setHandleStatus(Boolean(handleGroup));
           setWheelsStatus(foundNames, missingNames);
-          setPartsStatus();
-          updateModeReadout();
           updateAngleReadout();
 
           if (gltf.animations && gltf.animations.length > 0) {
@@ -800,15 +714,9 @@
           handleLocalZRad = 0;
           wheelStates = [];
           beaconItems = [];
-          swing1Group = null;
-          arm1Group = null;
-          arm2Group = null;
-          arm3Group = null;
-          arm2OffsetY = 0;
-          arm3OffsetY = 0;
+          dragTargetHandleRad = 0;
           setHandleStatus(false);
           setWheelsStatus([], WHEEL_NAMES);
-          setPartsStatus();
           updateAngleReadout();
           showError('GLBファイルの読み込みに失敗しました。');
         }
@@ -852,72 +760,22 @@
 
     function updateHandleRotation(delta) {
       if (!handleGroup) return;
-      if (!isDraggingHandle) {
-        pointerAngularSpeed = 0;
-        if (Math.abs(handleLocalZRad) > 1e-6) {
-          const returnStep = RETURN_TO_ZERO_SPEED * delta;
-          const nextHandleRad = moveTowards(handleLocalZRad, 0, returnStep);
-          applyHandleAndWheels(nextHandleRad);
-        }
-      }
-    }
 
-    // 選択対象に応じてアーム2・アーム3をローカルY軸で初期座標（0）〜最大値（+5.306 / +5.132）へ移動
-    function stepArmY(group, currentOffset, maxOffset, targetOffset, delta) {
-      if (!group) return currentOffset;
-      const clampedTarget = THREE.MathUtils.clamp(targetOffset, 0, maxOffset);
-      const nextOffset = moveTowards(currentOffset, clampedTarget, ARM_MOVE_Y_SPEED * delta);
-      const diff = nextOffset - currentOffset;
-      if (Math.abs(diff) > 1e-9) {
-        moveObjectLocalY(group, diff);
-      }
-      return nextOffset;
-    }
+      if (isDraggingHandle) {
+        pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, 0, Math.min(delta * 10, 1));
 
-    function updateCraneAndArmControls(delta) {
-      // Q / E: 「旋回1」をローカルZ軸でゆっくり回転（75t大型レッカー車向け）
-      if (swing1Group) {
-        let swingDir = 0;
-        if (pressedKeys.has('q')) swingDir += 1;
-        if (pressedKeys.has('e')) swingDir -= 1;
-        if (swingDir !== 0) {
-          rotateObjectLocalZ(swing1Group, swingDir * SWING_ROTATE_SPEED * delta);
-        }
-      }
-
-      // R / F: 「アーム1」のみローカルX軸でゆっくり回転
-      if (arm1Group) {
-        let arm1RotDir = 0;
-        if (pressedKeys.has('r')) arm1RotDir += 1;
-        if (pressedKeys.has('f')) arm1RotDir -= 1;
-        if (arm1RotDir !== 0) {
-          rotateObjectLocalX(arm1Group, arm1RotDir * ARM1_ROTATE_SPEED * delta);
-        }
-      }
-
-      // W: 初期座標から上限（アーム2: +5.306, アーム3: +5.132）へ向けてローカルY移動
-      // S: 初期座標（0）へ向けてローカルY移動
-      const wPressed = pressedKeys.has('w');
-      const sPressed = pressedKeys.has('s');
-      if (wPressed || sPressed) {
-        const moveArm2 = selectedMoveTarget === 'both' || selectedMoveTarget === 'arm2';
-        const moveArm3 = selectedMoveTarget === 'both' || selectedMoveTarget === 'arm3';
-
-        if (wPressed && !sPressed) {
-          if (moveArm2) {
-            arm2OffsetY = stepArmY(arm2Group, arm2OffsetY, ARM2_MAX_Y, ARM2_MAX_Y, delta);
-          }
-          if (moveArm3) {
-            arm3OffsetY = stepArmY(arm3Group, arm3OffsetY, ARM3_MAX_Y, ARM3_MAX_Y, delta);
-          }
-        } else if (sPressed && !wPressed) {
-          if (moveArm2) {
-            arm2OffsetY = stepArmY(arm2Group, arm2OffsetY, ARM2_MAX_Y, 0, delta);
-          }
-          if (moveArm3) {
-            arm3OffsetY = stepArmY(arm3Group, arm3OffsetY, ARM3_MAX_Y, 0, delta);
-          }
-        }
+        const dynamicSpeed = THREE.MathUtils.clamp(
+          DRAG_MIN_SPEED + pointerAngularSpeed * DRAG_SPEED_MULTIPLIER,
+          DRAG_MIN_SPEED,
+          DRAG_MAX_SPEED
+        );
+        const maxStep = dynamicSpeed * delta;
+        const nextHandleRad = moveTowards(handleLocalZRad, dragTargetHandleRad, maxStep);
+        applyHandleAndWheels(nextHandleRad);
+      } else {
+        const returnStep = RETURN_TO_ZERO_SPEED * delta;
+        const nextHandleRad = moveTowards(handleLocalZRad, 0, returnStep);
+        applyHandleAndWheels(nextHandleRad);
       }
     }
 
@@ -926,7 +784,6 @@
       const delta = Math.min(clock.getDelta(), 0.05);
 
       updateHandleRotation(delta);
-      updateCraneAndArmControls(delta);
       updateBeacons(delta);
 
       if (mixer) {
