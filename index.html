@@ -204,13 +204,13 @@
     const MAX_WHEEL_Y_DEG = 40;
     const MAX_WHEEL_Y_RAD = THREE.MathUtils.degToRad(MAX_WHEEL_Y_DEG);
 
-    // ハンドルが0°へ戻る一定の角速度（ラジアン/秒）— 大型車らしく落ち着いた速度
-    const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(85);
+    // ハンドルが0°へ戻る一定の角速度（ラジアン/秒）
+    const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(55);
 
-    // 75t大型レッカー車に合わせた重厚・ゆっくりなローカル操作速度
-    const SWING_ROTATE_SPEED = THREE.MathUtils.degToRad(14); // 旋回1 ローカルZ（度/秒相当）
-    const ARM1_ROTATE_SPEED = THREE.MathUtils.degToRad(12);  // アーム1 ローカルX（度/秒相当）
-    const ARM_MOVE_Y_SPEED = 0.25;                             // アーム2・3 ローカルY移動（ユニット/秒）
+    // 75t大型レッカー車に合わせたさらに重厚・ゆっくりなローカル操作速度
+    const SWING_ROTATE_SPEED = THREE.MathUtils.degToRad(6);  // 旋回1 ローカルZ（度/秒相当）
+    const ARM1_ROTATE_SPEED = THREE.MathUtils.degToRad(5);   // アーム1 ローカルX（度/秒相当）
+    const ARM_MOVE_Y_SPEED = 0.12;                             // アーム2・3 ローカルY移動（ユニット/秒）
 
     const container = document.getElementById('canvas-container');
     const fileInput = document.getElementById('glb-input');
@@ -246,9 +246,9 @@
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.rotateSpeed = 0.55;
-    controls.zoomSpeed = 0.65;
-    controls.panSpeed = 0.55;
+    controls.rotateSpeed = 0.5;
+    controls.zoomSpeed = 0.6;
+    controls.panSpeed = 0.5;
 
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
     scene.add(hemiLight);
@@ -855,7 +855,7 @@
         }
       }
 
-      // R / F: 「アーム1」のみローカルX軸でゆっくり回転（アーム2・3はR/Fでは回転しない）
+      // R / F: 「アーム1」のみローカルX軸でゆっくり回転
       if (arm1Group) {
         let arm1RotDir = 0;
         if (pressedKeys.has('r')) arm1RotDir += 1;
