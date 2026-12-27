@@ -176,7 +176,7 @@
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">ハンドルドラッグ（その位置で保持） / Q・E: 旋回1(Z) / R・F: アーム1回転(X) / 1: アーム2 / 2: アーム3 / W: 伸長 / S: 初期座標へ戻す</div>
+  <div class="hint">ハンドルドラッグ / Q・E: 旋回1(Z) / R・F: アーム1回転(X) / 1: アーム2 / 2: アーム3 / W: 伸長 / S: 初期座標へ戻す</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -203,6 +203,9 @@
     // 車輪ローカルY軸の最大角度（±40°）
     const MAX_WHEEL_Y_DEG = 40;
     const MAX_WHEEL_Y_RAD = THREE.MathUtils.degToRad(MAX_WHEEL_Y_DEG);
+
+    // ハンドルが0°へ戻る一定の角速度（ラジアン/秒）
+    const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(55);
 
     // 75t大型レッカー車に合わせたさらに重厚・ゆっくりなローカル操作速度
     const SWING_ROTATE_SPEED = THREE.MathUtils.degToRad(6);  // 旋回1 ローカルZ（度/秒相当）
@@ -820,6 +823,11 @@
       return current + Math.sign(diff) * maxStep;
     }
 
+    function updateHandleRotation(delta) {
+      if (!handleGroup) return;
+      // 指を離しても自動では0°に戻らず、その位置に留まる
+    }
+
     // 選択対象に応じてアーム2・アーム3をローカルY軸で初期座標（0）〜最大値（+5.306 / +5.132）へ移動
     function stepArmY(group, currentOffset, maxOffset, targetOffset, delta) {
       if (!group) return currentOffset;
@@ -883,6 +891,7 @@
       requestAnimationFrame(animate);
       const delta = Math.min(clock.getDelta(), 0.05);
 
+      updateHandleRotation(delta);
       updateCraneAndArmControls(delta);
       updateBeacons(delta);
 
