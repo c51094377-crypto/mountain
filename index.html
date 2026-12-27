@@ -169,14 +169,14 @@
     <span class="status-badge" id="wheels-status">車輪(R1/R2/L1/L2): 未確認</span>
     <span class="status-badge" id="beacon-status">点滅灯(1/2): 未確認</span>
     <span class="status-badge" id="parts-status">旋回1/アーム1〜3: 未確認</span>
-    <span class="status-badge" id="mode-readout">対象: アーム1 (既定)</span>
+    <span class="status-badge" id="mode-readout">移動対象: アーム2・3両方</span>
     <span class="status-badge" id="angle-readout">ハンドル角: 0.0°</span>
   </div>
 
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">ハンドルドラッグ / Q・E: 旋回1(Z) / 1: アーム2選択 / 2: アーム3選択 / R・F: 選択アーム回転(X) / W・S: アーム2・3移動(±Y)</div>
+  <div class="hint">ハンドルドラッグ / Q・E: 旋回1(Z) / R・F: アーム1回転(X) / 1: アーム2 / 2: アーム3 / W・S: 選択アーム移動(±Y)</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -200,13 +200,13 @@
     const MAX_WHEEL_Y_DEG = 40;
     const MAX_WHEEL_Y_RAD = THREE.MathUtils.degToRad(MAX_WHEEL_Y_DEG);
 
-    // 指を離したときに0°へ戻る一定の角速度（ラジアン/秒）
-    const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(150);
+    // ハンドルが0°へ戻る一定の角速度（ラジアン/秒）— 大型車らしく落ち着いた速度
+    const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(85);
 
-    // 旋回1・アーム1〜3のローカル操作速度
-    const SWING_ROTATE_SPEED = THREE.MathUtils.degToRad(65); // rad/s
-    const ARM_ROTATE_SPEED = THREE.MathUtils.degToRad(65);   // rad/s
-    const ARM_MOVE_Y_SPEED = 1.2;                              // ユニット/s（ローカルY）
+    // 75t大型レッカー車に合わせた重厚・ゆっくりなローカル操作速度
+    const SWING_ROTATE_SPEED = THREE.MathUtils.degToRad(14); // 旋回1 ローカルZ（度/秒相当）
+    const ARM1_ROTATE_SPEED = THREE.MathUtils.degToRad(12);  // アーム1 ローカルX（度/秒相当）
+    const ARM_MOVE_Y_SPEED = 0.25;                             // アーム2・3 ローカルY移動（ユニット/秒）
 
     const container = document.getElementById('canvas-container');
     const fileInput = document.getElementById('glb-input');
@@ -242,9 +242,9 @@
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.rotateSpeed = 0.65;
-    controls.zoomSpeed = 0.75;
-    controls.panSpeed = 0.65;
+    controls.rotateSpeed = 0.55;
+    controls.zoomSpeed = 0.65;
+    controls.panSpeed = 0.55;
 
     const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
     scene.add(hemiLight);
@@ -272,17 +272,16 @@
     let arm2Group = null;
     let arm3Group = null;
 
-    // 'arm1' (既定) | 'arm2' (1押下) | 'arm3' (2押下)
-    let selectedArmMode = 'arm1';
+    // 'both' (既定: アーム2・3両方) | 'arm2' (1押下) | 'arm3' (2押下)
+    let selectedMoveTarget = 'both';
 
     let currentObjectUrl = null;
     let mixer = null;
     const clock = new THREE.Clock();
 
-    // キー押下状態
     const pressedKeys = new Set();
 
-    // ハンドル直接ドラッグ用ステート（震え防止のため直接角度追従）
+    // ハンドル直接ドラッグ用ステート
     const raycaster = new THREE.Raycaster();
     const pointerNDC = new THREE.Vector2();
     let isDraggingHandle = false;
@@ -293,12 +292,12 @@
     const BLUE_EMISSIVE = new THREE.Color(0x0088ff);
 
     function updateModeReadout() {
-      if (selectedArmMode === 'arm2') {
-        modeReadoutEl.textContent = '選択中: アーム2 (1)';
-      } else if (selectedArmMode === 'arm3') {
-        modeReadoutEl.textContent = '選択中: アーム3 (2)';
+      if (selectedMoveTarget === 'arm2') {
+        modeReadoutEl.textContent = '移動対象: アーム2 (1)';
+      } else if (selectedMoveTarget === 'arm3') {
+        modeReadoutEl.textContent = '移動対象: アーム3 (2)';
       } else {
-        modeReadoutEl.textContent = '選択中: アーム1 (既定)';
+        modeReadoutEl.textContent = '移動対象: アーム2・3両方';
       }
     }
 
@@ -627,7 +626,6 @@
         if (nextAngle !== null && prevPointerAngle !== null) {
           const deltaAngle = normalizeAngleDelta(nextAngle - prevPointerAngle);
           prevPointerAngle = nextAngle;
-          // ガクブル防止のためドラッグ中は直接スムーズに角度反映
           applyHandleAndWheels(handleLocalZRad + deltaAngle);
         }
         return;
@@ -661,10 +659,10 @@
       pressedKeys.add(key);
 
       if (key === '1') {
-        selectedArmMode = selectedArmMode === 'arm2' ? 'arm1' : 'arm2';
+        selectedMoveTarget = selectedMoveTarget === 'arm2' ? 'both' : 'arm2';
         updateModeReadout();
       } else if (key === '2') {
-        selectedArmMode = selectedArmMode === 'arm3' ? 'arm1' : 'arm3';
+        selectedMoveTarget = selectedMoveTarget === 'arm3' ? 'both' : 'arm3';
         updateModeReadout();
       }
     });
@@ -710,7 +708,7 @@
           arm1Group = null;
           arm2Group = null;
           arm3Group = null;
-          selectedArmMode = 'arm1';
+          selectedMoveTarget = 'both';
 
           mixer = null;
 
@@ -823,7 +821,7 @@
     }
 
     function updateCraneAndArmControls(delta) {
-      // Q / E: 「旋回1」をローカルZ軸で回転
+      // Q / E: 「旋回1」をローカルZ軸でゆっくり回転（75t大型レッカー車向け）
       if (swing1Group) {
         let swingDir = 0;
         if (pressedKeys.has('q')) swingDir += 1;
@@ -833,34 +831,29 @@
         }
       }
 
-      // 選択中のアーム（既定: アーム1、1押下: アーム2、2押下: アーム3）
-      const activeArm =
-        selectedArmMode === 'arm2' ? arm2Group :
-        selectedArmMode === 'arm3' ? arm3Group :
-        arm1Group;
-
-      // R / F: 対象アームをローカルX軸で回転
-      if (activeArm) {
-        let armRotDir = 0;
-        if (pressedKeys.has('r')) armRotDir += 1;
-        if (pressedKeys.has('f')) armRotDir -= 1;
-        if (armRotDir !== 0) {
-          rotateObjectLocalX(activeArm, armRotDir * ARM_ROTATE_SPEED * delta);
+      // R / F: 「アーム1」のみローカルX軸でゆっくり回転（アーム2・3はR/Fでは回転しない）
+      if (arm1Group) {
+        let arm1RotDir = 0;
+        if (pressedKeys.has('r')) arm1RotDir += 1;
+        if (pressedKeys.has('f')) arm1RotDir -= 1;
+        if (arm1RotDir !== 0) {
+          rotateObjectLocalX(arm1Group, arm1RotDir * ARM1_ROTATE_SPEED * delta);
         }
       }
 
-      // W / S: アーム2・アーム3をローカルY軸で +Y / -Y 移動
+      // W / S: 「アーム2」「アーム3」をローカルY軸で +Y / -Y へゆっくり移動
       let moveYDir = 0;
       if (pressedKeys.has('w')) moveYDir += 1;
       if (pressedKeys.has('s')) moveYDir -= 1;
       if (moveYDir !== 0) {
-        if (selectedArmMode === 'arm2' && arm2Group) {
-          moveObjectLocalY(arm2Group, moveYDir * ARM_MOVE_Y_SPEED * delta);
-        } else if (selectedArmMode === 'arm3' && arm3Group) {
-          moveObjectLocalY(arm3Group, moveYDir * ARM_MOVE_Y_SPEED * delta);
-        } else if (selectedArmMode === 'arm1') {
-          if (arm2Group) moveObjectLocalY(arm2Group, moveYDir * ARM_MOVE_Y_SPEED * delta);
-          if (arm3Group) moveObjectLocalY(arm3Group, moveYDir * ARM_MOVE_Y_SPEED * delta);
+        const stepY = moveYDir * ARM_MOVE_Y_SPEED * delta;
+        if (selectedMoveTarget === 'arm2') {
+          moveObjectLocalY(arm2Group, stepY);
+        } else if (selectedMoveTarget === 'arm3') {
+          moveObjectLocalY(arm3Group, stepY);
+        } else {
+          moveObjectLocalY(arm2Group, stepY);
+          moveObjectLocalY(arm3Group, stepY);
         }
       }
     }
