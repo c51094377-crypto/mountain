@@ -176,7 +176,7 @@
   <div class="error-msg" id="error-msg"></div>
   <div class="drop-overlay" id="drop-overlay">.glb ファイルをドロップして読み込み</div>
   <div id="canvas-container"></div>
-  <div class="hint">ハンドルドラッグ / Q・E: 旋回1(Z) / R・F: アーム1回転(X) / 1: アーム2 / 2: アーム3 / W・S: 選択アーム移動(±Y)</div>
+  <div class="hint">ハンドルドラッグ / Q・E: 旋回1(Z) / R・F: アーム1回転(X) / 1: アーム2 / 2: アーム3 / W: 伸長 / S: 初期座標へ戻す</div>
 
   <script type="module">
     import * as THREE from 'three';
@@ -191,6 +191,10 @@
     const ARM1_GROUP_NAME = 'アーム1';
     const ARM2_GROUP_NAME = 'アーム2';
     const ARM3_GROUP_NAME = 'アーム3';
+
+    // アーム2・アーム3の初期座標からの最大ローカルY移動量
+    const ARM2_MAX_Y = 5.306;
+    const ARM3_MAX_Y = 5.132;
 
     // ※SCANIA 5輪トラックの実測/公称ロック角は未確認のため、大型商用車参考の左右各630°を仮定値として設定
     const MAX_STEER_DEG = 630;
@@ -271,6 +275,10 @@
     let arm1Group = null;
     let arm2Group = null;
     let arm3Group = null;
+
+    // 初期座標からのローカルYオフセット（0 〜 maxY の範囲で管理し、初期座標よりマイナスには行かない）
+    let arm2OffsetY = 0;
+    let arm3OffsetY = 0;
 
     // 'both' (既定: アーム2・3両方) | 'arm2' (1押下) | 'arm3' (2押下)
     let selectedMoveTarget = 'both';
@@ -708,6 +716,8 @@
           arm1Group = null;
           arm2Group = null;
           arm3Group = null;
+          arm2OffsetY = 0;
+          arm3OffsetY = 0;
           selectedMoveTarget = 'both';
 
           mixer = null;
@@ -767,6 +777,8 @@
           arm1Group = null;
           arm2Group = null;
           arm3Group = null;
+          arm2OffsetY = 0;
+          arm3OffsetY = 0;
           setHandleStatus(false);
           setWheelsStatus([], WHEEL_NAMES);
           setPartsStatus();
@@ -820,6 +832,18 @@
       }
     }
 
+    // 選択対象に応じてアーム2・アーム3をローカルY軸で初期座標（0）〜最大値（+5.306 / +5.132）へ移動
+    function stepArmY(group, currentOffset, maxOffset, targetOffset, delta) {
+      if (!group) return currentOffset;
+      const clampedTarget = THREE.MathUtils.clamp(targetOffset, 0, maxOffset);
+      const nextOffset = moveTowards(currentOffset, clampedTarget, ARM_MOVE_Y_SPEED * delta);
+      const diff = nextOffset - currentOffset;
+      if (Math.abs(diff) > 1e-9) {
+        moveObjectLocalY(group, diff);
+      }
+      return nextOffset;
+    }
+
     function updateCraneAndArmControls(delta) {
       // Q / E: 「旋回1」をローカルZ軸でゆっくり回転（75t大型レッカー車向け）
       if (swing1Group) {
@@ -841,19 +865,28 @@
         }
       }
 
-      // W / S: 「アーム2」「アーム3」をローカルY軸で +Y / -Y へゆっくり移動
-      let moveYDir = 0;
-      if (pressedKeys.has('w')) moveYDir += 1;
-      if (pressedKeys.has('s')) moveYDir -= 1;
-      if (moveYDir !== 0) {
-        const stepY = moveYDir * ARM_MOVE_Y_SPEED * delta;
-        if (selectedMoveTarget === 'arm2') {
-          moveObjectLocalY(arm2Group, stepY);
-        } else if (selectedMoveTarget === 'arm3') {
-          moveObjectLocalY(arm3Group, stepY);
-        } else {
-          moveObjectLocalY(arm2Group, stepY);
-          moveObjectLocalY(arm3Group, stepY);
+      // W: 初期座標から上限（アーム2: +5.306, アーム3: +5.132）へ向けてローカルY移動
+      // S: 初期座標（0）へ向けてローカルY移動
+      const wPressed = pressedKeys.has('w');
+      const sPressed = pressedKeys.has('s');
+      if (wPressed || sPressed) {
+        const moveArm2 = selectedMoveTarget === 'both' || selectedMoveTarget === 'arm2';
+        const moveArm3 = selectedMoveTarget === 'both' || selectedMoveTarget === 'arm3';
+
+        if (wPressed && !sPressed) {
+          if (moveArm2) {
+            arm2OffsetY = stepArmY(arm2Group, arm2OffsetY, ARM2_MAX_Y, ARM2_MAX_Y, delta);
+          }
+          if (moveArm3) {
+            arm3OffsetY = stepArmY(arm3Group, arm3OffsetY, ARM3_MAX_Y, ARM3_MAX_Y, delta);
+          }
+        } else if (sPressed && !wPressed) {
+          if (moveArm2) {
+            arm2OffsetY = stepArmY(arm2Group, arm2OffsetY, ARM2_MAX_Y, 0, delta);
+          }
+          if (moveArm3) {
+            arm3OffsetY = stepArmY(arm3Group, arm3OffsetY, ARM3_MAX_Y, 0, delta);
+          }
         }
       }
     }
