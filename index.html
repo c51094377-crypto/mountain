@@ -204,8 +204,12 @@
     const MAX_WHEEL_Y_DEG = 40;
     const MAX_WHEEL_Y_RAD = THREE.MathUtils.degToRad(MAX_WHEEL_Y_DEG);
 
-    // ハンドルが0°へ戻る一定の角速度（ラジアン/秒）
+    // 指を離したときに0°へ戻る一定の角速度（ラジアン/秒）
     const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(55);
+
+    // ドラッグ中のポインタ速度に応じた回転増幅係数と上限
+    const POINTER_SPEED_GAIN = 1.65;
+    const MAX_DRAG_STEP_RAD = THREE.MathUtils.degToRad(45);
 
     // 75t大型レッカー車に合わせたさらに重厚・ゆっくりなローカル操作速度
     const SWING_ROTATE_SPEED = THREE.MathUtils.degToRad(6);  // 旋回1 ローカルZ（度/秒相当）
@@ -295,6 +299,8 @@
     let isDraggingHandle = false;
     let activePointerId = null;
     let prevPointerAngle = null;
+    let prevPointerMoveTimeMs = null;
+    let pointerAngularSpeed = 0; // rad/s
 
     const BLUE_COLOR = new THREE.Color(0x0077ff);
     const BLUE_EMISSIVE = new THREE.Color(0x0088ff);
@@ -607,6 +613,8 @@
       isDraggingHandle = false;
       activePointerId = null;
       prevPointerAngle = null;
+      prevPointerMoveTimeMs = null;
+      pointerAngularSpeed = 0;
       controls.enabled = true;
       container.classList.remove('dragging-handle');
     }
@@ -621,6 +629,8 @@
           isDraggingHandle = true;
           activePointerId = e.pointerId;
           prevPointerAngle = angle;
+          prevPointerMoveTimeMs = performance.now();
+          pointerAngularSpeed = 0;
           controls.enabled = false;
           container.classList.add('dragging-handle');
           renderer.domElement.setPointerCapture(e.pointerId);
@@ -631,10 +641,27 @@
     renderer.domElement.addEventListener('pointermove', (e) => {
       if (isDraggingHandle && e.pointerId === activePointerId) {
         const nextAngle = getHandleLocalPointerAngle(e.clientX, e.clientY);
+        const nowMs = performance.now();
         if (nextAngle !== null && prevPointerAngle !== null) {
           const deltaAngle = normalizeAngleDelta(nextAngle - prevPointerAngle);
+          const dtSec = prevPointerMoveTimeMs !== null
+            ? Math.max((nowMs - prevPointerMoveTimeMs) / 1000, 1 / 120)
+            : 1 / 60;
+
           prevPointerAngle = nextAngle;
-          applyHandleAndWheels(handleLocalZRad + deltaAngle);
+          prevPointerMoveTimeMs = nowMs;
+
+          // ポインタの動かす速さ（rad/s）に応じて回転速度を上げる（速いほど追従ステップが大きくなる）
+          const instantSpeed = Math.abs(deltaAngle) / dtSec;
+          pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, instantSpeed, 0.45);
+          const speedBoost = 1 + Math.min(pointerAngularSpeed * 0.12, POINTER_SPEED_GAIN);
+          const scaledStep = THREE.MathUtils.clamp(
+            deltaAngle * speedBoost,
+            -MAX_DRAG_STEP_RAD,
+            MAX_DRAG_STEP_RAD
+          );
+
+          applyHandleAndWheels(handleLocalZRad + scaledStep);
         }
         return;
       }
@@ -825,7 +852,14 @@
 
     function updateHandleRotation(delta) {
       if (!handleGroup) return;
-      // 指を離しても自動では0°に戻らず、その位置に留まる
+      if (!isDraggingHandle) {
+        pointerAngularSpeed = 0;
+        if (Math.abs(handleLocalZRad) > 1e-6) {
+          const returnStep = RETURN_TO_ZERO_SPEED * delta;
+          const nextHandleRad = moveTowards(handleLocalZRad, 0, returnStep);
+          applyHandleAndWheels(nextHandleRad);
+        }
+      }
     }
 
     // 選択対象に応じてアーム2・アーム3をローカルY軸で初期座標（0）〜最大値（+5.306 / +5.132）へ移動
