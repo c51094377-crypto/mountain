@@ -167,7 +167,7 @@
     <span class="file-name" id="file-name">ファイル未選択</span>
     <span class="status-badge" id="handle-status">ハンドル: 未確認</span>
     <span class="status-badge" id="wheels-status">車輪(R1/R2/L1/L2): 未確認</span>
-    <span class="status-badge" id="beacon-status">点滅灯(1/2): 未確認</span>
+    <span class="status-badge" id="beacon-status">点滅灯(1〜6): 未確認</span>
     <span class="status-badge" id="angle-readout">ハンドル角: 0.0°</span>
   </div>
 
@@ -183,7 +183,7 @@
 
     const TARGET_GROUP_NAME = 'ハンドル';
     const WHEEL_NAMES = ['R1', 'R2', 'L1', 'L2'];
-    const BEACON_NAMES = ['点滅灯1', '点滅灯2'];
+    const BEACON_NAMES = ['点滅灯1', '点滅灯2', '点滅灯3', '点滅灯4', '点滅灯5', '点滅灯6'];
 
     // ※SCANIA 5輪トラックの実測/公称ロック角は未確認のため、大型商用車参考の左右各630°を仮定値として設定
     const MAX_STEER_DEG = 630;
@@ -258,9 +258,13 @@
     // 各車輪（R1, R2, L1, L2）の初期姿勢を維持したままローカルY軸の差分回転角を管理
     let wheelStates = [];
 
-    // 点滅灯（点滅灯1, 点滅灯2）用ステート
+    // 点滅灯（点滅灯1〜点滅灯6）用ステート
     let beacon1Item = null;
     let beacon2Item = null;
+    let beacon3Item = null;
+    let beacon4Item = null;
+    let beacon5Item = null;
+    let beacon6Item = null;
     let elapsedBeaconTime = 0;
 
     let currentObjectUrl = null;
@@ -405,15 +409,23 @@
       }
     }
 
-    // 点滅灯1・点滅灯2を大型レッカー車風のパターンで青色点滅させる
+    // 点滅灯1〜点滅灯6を大型レッカー車風のパターンで青色点滅させる（3,4は1に連動、5,6は2に連動）
     function setupBeacons(root) {
       beacon1Item = createBeaconItem(root, BEACON_NAMES[0]);
       beacon2Item = createBeaconItem(root, BEACON_NAMES[1]);
+      beacon3Item = createBeaconItem(root, BEACON_NAMES[2]);
+      beacon4Item = createBeaconItem(root, BEACON_NAMES[3]);
+      beacon5Item = createBeaconItem(root, BEACON_NAMES[4]);
+      beacon6Item = createBeaconItem(root, BEACON_NAMES[5]);
       elapsedBeaconTime = 0;
 
       const foundNames = [];
       if (beacon1Item) foundNames.push(BEACON_NAMES[0]);
       if (beacon2Item) foundNames.push(BEACON_NAMES[1]);
+      if (beacon3Item) foundNames.push(BEACON_NAMES[2]);
+      if (beacon4Item) foundNames.push(BEACON_NAMES[3]);
+      if (beacon5Item) foundNames.push(BEACON_NAMES[4]);
+      if (beacon6Item) foundNames.push(BEACON_NAMES[5]);
 
       beaconStatusEl.classList.remove('found', 'missing');
       if (foundNames.length > 0) {
@@ -441,12 +453,26 @@
     }
 
     function updateBeacons(delta) {
-      if (!beacon1Item && !beacon2Item) return;
+      if (
+        !beacon1Item &&
+        !beacon2Item &&
+        !beacon3Item &&
+        !beacon4Item &&
+        !beacon5Item &&
+        !beacon6Item
+      ) {
+        return;
+      }
       elapsedBeaconTime += delta;
 
       const { on1, on2 } = getActivePatternState(elapsedBeaconTime);
       setBeaconLit(beacon1Item, on1);
+      setBeaconLit(beacon3Item, on1);
+      setBeaconLit(beacon4Item, on1);
+
       setBeaconLit(beacon2Item, on2);
+      setBeaconLit(beacon5Item, on2);
+      setBeaconLit(beacon6Item, on2);
     }
 
     function setHandleStatus(found) {
@@ -696,6 +722,10 @@
           wheelStates = [];
           beacon1Item = null;
           beacon2Item = null;
+          beacon3Item = null;
+          beacon4Item = null;
+          beacon5Item = null;
+          beacon6Item = null;
           elapsedBeaconTime = 0;
 
           dragTargetHandleRad = 0;
@@ -747,6 +777,10 @@
           wheelStates = [];
           beacon1Item = null;
           beacon2Item = null;
+          beacon3Item = null;
+          beacon4Item = null;
+          beacon5Item = null;
+          beacon6Item = null;
           dragTargetHandleRad = 0;
           setHandleStatus(false);
           setWheelsStatus([], WHEEL_NAMES);
