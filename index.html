@@ -366,6 +366,7 @@
 
         beaconItems.push({
           name,
+          index: i,
           group,
           materials,
           light,
@@ -375,7 +376,7 @@
 
       beaconStatusEl.classList.remove('found', 'missing');
       if (foundNames.length > 0) {
-        beaconStatusEl.textContent = `点滅灯: ${foundNames.join('・')} 激しめ点滅中`;
+        beaconStatusEl.textContent = `点滅灯: ${foundNames.join('・')} 点滅中`;
         beaconStatusEl.classList.add('found');
       } else {
         beaconStatusEl.textContent = `点滅灯: 未検出 (${BEACON_NAMES.join('/')})`;
@@ -396,23 +397,26 @@
       return 0;
     }
 
-    // 追加シーケンス用：
-    // 1が0.5秒光って消えた後(0.0〜0.5s)
-    // 2が0.5秒光って消えた後(0.5〜1.0s)
-    // 1が0.1秒間隔で2回点滅(1.0〜1.3s: 1.0-1.1点灯, 1.1-1.2消灯, 1.2-1.3点灯)
-    // 2も0.1秒ついて0.1秒間隔で2回繰り返す(1.3〜1.6s: 1.3-1.4点灯, 1.4-1.5消灯, 1.5-1.6点灯)
-    // 合計1.6秒を1ループとして繰り返す
-    const EXTRA_SEQUENCE_DURATION = 1.6;
-    function getExtraSequenceFlash(tInCycle, isBeacon1) {
-      if (isBeacon1) {
-        if (tInCycle >= 0.0 && tInCycle < 0.5) return 1.0;
-        if (tInCycle >= 1.0 && tInCycle < 1.1) return 1.0;
-        if (tInCycle >= 1.2 && tInCycle < 1.3) return 1.0;
+    // 追加パターン：
+    // 1が1.0秒光って消えた後(0.0〜1.0s)、2が1.0秒光って消えた後(1.0〜2.0s)、
+    // 1が0.1秒間隔で2回点滅(2.0〜2.3s: 0.1s点灯→0.1s消灯→0.1s点灯)、
+    // 2も0.1秒ついて0.1秒間隔で2回点滅(2.3〜2.6s: 0.1s点灯→0.1s消灯→0.1s点灯)、
+    // その後少し間を置いて繰り返す（全3.0秒周期）
+    function getSequenceFlashStrength(tSec, index) {
+      const period = 3.0;
+      const t = ((tSec % period) + period) % period;
+
+      if (index === 0) {
+        // 点滅灯1
+        if (t >= 0.0 && t < 1.0) return 1.0;
+        if (t >= 2.0 && t < 2.1) return 1.0;
+        if (t >= 2.2 && t < 2.3) return 1.0;
         return 0.0;
       } else {
-        if (tInCycle >= 0.5 && tInCycle < 1.0) return 1.0;
-        if (tInCycle >= 1.3 && tInCycle < 1.4) return 1.0;
-        if (tInCycle >= 1.5 && tInCycle < 1.6) return 1.0;
+        // 点滅灯2
+        if (t >= 1.0 && t < 2.0) return 1.0;
+        if (t >= 2.3 && t < 2.4) return 1.0;
+        if (t >= 2.5 && t < 2.6) return 1.0;
         return 0.0;
       }
     }
@@ -423,16 +427,11 @@
 
       // 1秒あたり約3.6サイクルの高速ストロボ
       const baseCycle = elapsedBeaconTime * 3.6;
-      const extraT = elapsedBeaconTime % EXTRA_SEQUENCE_DURATION;
 
       for (const item of beaconItems) {
-        const flash = getDoubleFlashStrength(baseCycle + item.phaseOffset);
-        const sharpFlash = Math.pow(flash, 0.65);
-
-        const isBeacon1 = item.name === BEACON_NAMES[0];
-        const extraFlash = getExtraSequenceFlash(extraT, isBeacon1);
-
-        const combinedFlash = Math.max(sharpFlash, extraFlash);
+        const strobeFlash = Math.pow(getDoubleFlashStrength(baseCycle + item.phaseOffset), 0.65);
+        const seqFlash = getSequenceFlashStrength(elapsedBeaconTime, item.index);
+        const combinedFlash = Math.max(strobeFlash, seqFlash);
 
         for (const mat of item.materials) {
           if ('emissiveIntensity' in mat) {
