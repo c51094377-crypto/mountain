@@ -259,8 +259,7 @@
     let wheelStates = [];
 
     // 点滅灯（点滅灯1, 点滅灯2）用ステート
-    let beacon1Item = null;
-    let beacon2Item = null;
+    let beaconItems = [];
     let elapsedBeaconTime = 0;
 
     let currentObjectUrl = null;
@@ -280,34 +279,21 @@
     const BLUE_COLOR = new THREE.Color(0x1e90ff);
     const BLUE_EMISSIVE = new THREE.Color(0x0077ff);
 
-    // 点滅パターン構築：
-    // [1が1秒光って消えた後、2が1秒光って消えた後（片方ついていたらもう片方は消えている）] を5回繰り返し、
-    // その後 [1が0.1秒ついて0.1秒間隔で2回点滅後、2も0.1秒ついて0.1秒間隔で2回点滅]
-    // これを1サイクルとして繰り返す。
-    const BEACON_SEGMENTS = (() => {
-      const segs = [];
-      for (let i = 0; i < 5; i++) {
-        // 1が1.0秒点灯
-        segs.push({ duration: 1.0, b1: true, b2: false });
-        // 2が1.0秒点灯（1は消灯）
-        segs.push({ duration: 1.0, b1: false, b2: true });
-      }
-      // 1が0.1秒点灯 -> 0.1秒消灯 -> 0.1秒点灯 -> 0.1秒消灯
-      segs.push({ duration: 0.1, b1: true, b2: false });
-      segs.push({ duration: 0.1, b1: false, b2: false });
-      segs.push({ duration: 0.1, b1: true, b2: false });
-      segs.push({ duration: 0.1, b1: false, b2: false });
+    // シーケンス定義（秒）:
+    // 前半: (1が0.5s点灯 -> 2が0.5s点灯) × 5回 = 5.0s
+    // 後半: (1が0.1s点灯-0.1s消灯-0.1s点灯-0.1s消灯 -> 2が0.1s点灯-0.1s消灯-0.1s点灯-0.1s消灯) × 6回 = 4.8s
+    const PHASE_A_STEP_SEC = 0.5;
+    const PHASE_A_PAIR_SEC = PHASE_A_STEP_SEC * 2; // 1.0s
+    const PHASE_A_REPEAT = 5;
+    const PHASE_A_TOTAL_SEC = PHASE_A_PAIR_SEC * PHASE_A_REPEAT; // 5.0s
 
-      // 2も0.1秒点灯 -> 0.1秒消灯 -> 0.1秒点灯 -> 0.1秒消灯
-      segs.push({ duration: 0.1, b1: false, b2: true });
-      segs.push({ duration: 0.1, b1: false, b2: false });
-      segs.push({ duration: 0.1, b1: false, b2: true });
-      segs.push({ duration: 0.1, b1: false, b2: false });
+    const PHASE_B_PULSE_SEC = 0.1;
+    const PHASE_B_SINGLE_LAMP_SEC = PHASE_B_PULSE_SEC * 4; // 0.1s光-0.1s消-0.1s光-0.1s消 = 0.4s
+    const PHASE_B_PAIR_SEC = PHASE_B_SINGLE_LAMP_SEC * 2; // 1の2回点滅(0.4s) + 2の2回点滅(0.4s) = 0.8s
+    const PHASE_B_REPEAT = 6;
+    const PHASE_B_TOTAL_SEC = PHASE_B_PAIR_SEC * PHASE_B_REPEAT; // 4.8s
 
-      return segs;
-    })();
-
-    const BEACON_CYCLE_DURATION = BEACON_SEGMENTS.reduce((sum, s) => sum + s.duration, 0);
+    const FULL_SEQUENCE_TOTAL_SEC = PHASE_A_TOTAL_SEC + PHASE_B_TOTAL_SEC; // 9.8s
 
     function updateAngleReadout() {
       const deg = THREE.MathUtils.radToDeg(handleLocalZRad);
@@ -361,59 +347,51 @@
       updateAngleReadout();
     }
 
-    function createBeaconItem(root, name) {
-      const group = findObjectByName(root, name);
-      if (!group) return null;
-
-      const materials = [];
-      group.traverse((obj) => {
-        if (obj.isMesh && obj.material) {
-          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          for (const mat of mats) {
-            const cloned = mat.clone();
-            if ('color' in cloned && cloned.color) {
-              cloned.color.copy(BLUE_COLOR);
-            }
-            if ('emissive' in cloned && cloned.emissive) {
-              cloned.emissive.copy(BLUE_EMISSIVE);
-              cloned.emissiveIntensity = 0;
-            }
-            materials.push(cloned);
-          }
-          obj.material = Array.isArray(obj.material) ? materials : materials[0];
-        }
-      });
-
-      const light = new THREE.PointLight(0x1e90ff, 0, 8.0);
-      group.add(light);
-
-      return { name, group, materials, light };
-    }
-
-    function setBeaconLit(item, isLit) {
-      if (!item) return;
-      for (const mat of item.materials) {
-        if ('emissiveIntensity' in mat) {
-          mat.emissiveIntensity = isLit ? 8.55 : 0.05;
-        }
-      }
-      if (item.light) {
-        item.light.intensity = isLit ? 9.0 : 0;
-      }
-    }
-
-    // 点滅灯1・点滅灯2を大型レッカー車風の指定パターンで青色点滅させる
+    // 点滅灯1・点滅灯2を大型レッカー車風の青色点滅に設定
     function setupBeacons(root) {
-      beacon1Item = createBeaconItem(root, '点滅灯1');
-      beacon2Item = createBeaconItem(root, '点滅灯2');
-
+      beaconItems = [];
       const foundNames = [];
-      if (beacon1Item) foundNames.push('点滅灯1');
-      if (beacon2Item) foundNames.push('点滅灯2');
+
+      for (let i = 0; i < BEACON_NAMES.length; i++) {
+        const name = BEACON_NAMES[i];
+        const group = findObjectByName(root, name);
+        if (!group) continue;
+
+        foundNames.push(name);
+        const materials = [];
+        group.traverse((obj) => {
+          if (obj.isMesh && obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const mat of mats) {
+              const cloned = mat.clone();
+              if ('color' in cloned && cloned.color) {
+                cloned.color.copy(BLUE_COLOR);
+              }
+              if ('emissive' in cloned && cloned.emissive) {
+                cloned.emissive.copy(BLUE_EMISSIVE);
+                cloned.emissiveIntensity = 0;
+              }
+              materials.push(cloned);
+            }
+            obj.material = Array.isArray(obj.material) ? materials : materials[0];
+          }
+        });
+
+        const light = new THREE.PointLight(0x1e90ff, 0, 8.0);
+        group.add(light);
+
+        beaconItems.push({
+          index: i, // 0: 点滅灯1, 1: 点滅灯2
+          name,
+          group,
+          materials,
+          light
+        });
+      }
 
       beaconStatusEl.classList.remove('found', 'missing');
       if (foundNames.length > 0) {
-        beaconStatusEl.textContent = `点滅灯: ${foundNames.join('・')} 激しめ点滅中`;
+        beaconStatusEl.textContent = `点滅灯: ${foundNames.join('・')} 点滅パターン実行中`;
         beaconStatusEl.classList.add('found');
       } else {
         beaconStatusEl.textContent = `点滅灯: 未検出 (${BEACON_NAMES.join('/')})`;
@@ -421,25 +399,61 @@
       }
     }
 
-    function getCurrentBeaconState(t) {
-      const modT = ((t % BEACON_CYCLE_DURATION) + BEACON_CYCLE_DURATION) % BEACON_CYCLE_DURATION;
-      let acc = 0;
-      for (const seg of BEACON_SEGMENTS) {
-        if (modT < acc + seg.duration) {
-          return { b1: seg.b1, b2: seg.b2 };
+    // 指定時刻における各ランプ（0=点滅灯1, 1=点滅灯2）の点灯状態（0 or 1）を返す
+    function getBeaconStatesAtTime(t) {
+      const cycleTime = ((t % FULL_SEQUENCE_TOTAL_SEC) + FULL_SEQUENCE_TOTAL_SEC) % FULL_SEQUENCE_TOTAL_SEC;
+
+      // 前半: 1が0.5s光って消えた後、2が0.5s光って消える（排他）× 5回
+      if (cycleTime < PHASE_A_TOTAL_SEC) {
+        const pairOffset = cycleTime % PHASE_A_PAIR_SEC;
+        if (pairOffset < PHASE_A_STEP_SEC) {
+          return [1, 0];
+        } else {
+          return [0, 1];
         }
-        acc += seg.duration;
       }
-      return { b1: false, b2: false };
+
+      // 後半: 1が0.1s間隔で2回点滅後、2も0.1s間隔で2回点滅 × 6回
+      const bTime = cycleTime - PHASE_A_TOTAL_SEC;
+      const bPairOffset = bTime % PHASE_B_PAIR_SEC;
+
+      let lamp1On = 0;
+      let lamp2On = 0;
+
+      if (bPairOffset < PHASE_B_SINGLE_LAMP_SEC) {
+        // 点滅灯1の区間（0.0〜0.1s ON, 0.1〜0.2s OFF, 0.2〜0.3s ON, 0.3〜0.4s OFF）
+        const slot = Math.floor(bPairOffset / PHASE_B_PULSE_SEC);
+        if (slot === 0 || slot === 2) lamp1On = 1;
+      } else {
+        // 点滅灯2の区間（0.4〜0.5s ON, 0.5〜0.6s OFF, 0.6〜0.7s ON, 0.7〜0.8s OFF）
+        const localB2 = bPairOffset - PHASE_B_SINGLE_LAMP_SEC;
+        const slot = Math.floor(localB2 / PHASE_B_PULSE_SEC);
+        if (slot === 0 || slot === 2) lamp2On = 1;
+      }
+
+      return [lamp1On, lamp2On];
     }
 
     function updateBeacons(delta) {
-      if (!beacon1Item && !beacon2Item) return;
+      if (beaconItems.length === 0) return;
       elapsedBeaconTime += delta;
 
-      const { b1, b2 } = getCurrentBeaconState(elapsedBeaconTime);
-      setBeaconLit(beacon1Item, b1);
-      setBeaconLit(beacon2Item, b2);
+      const states = getBeaconStatesAtTime(elapsedBeaconTime);
+
+      for (const item of beaconItems) {
+        const isOn = states[item.index] === 1;
+        const emissiveVal = isOn ? 8.5 : 0.05;
+        const lightVal = isOn ? 9.0 : 0.0;
+
+        for (const mat of item.materials) {
+          if ('emissiveIntensity' in mat) {
+            mat.emissiveIntensity = emissiveVal;
+          }
+        }
+        if (item.light) {
+          item.light.intensity = lightVal;
+        }
+      }
     }
 
     function setHandleStatus(found) {
@@ -687,8 +701,7 @@
           handleLocalZRad = 0;
 
           wheelStates = [];
-          beacon1Item = null;
-          beacon2Item = null;
+          beaconItems = [];
           elapsedBeaconTime = 0;
 
           dragTargetHandleRad = 0;
@@ -738,8 +751,7 @@
           handleMeshes = [];
           handleLocalZRad = 0;
           wheelStates = [];
-          beacon1Item = null;
-          beacon2Item = null;
+          beaconItems = [];
           dragTargetHandleRad = 0;
           setHandleStatus(false);
           setWheelsStatus([], WHEEL_NAMES);
