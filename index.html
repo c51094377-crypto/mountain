@@ -259,7 +259,8 @@
     let wheelStates = [];
 
     // 点滅灯（点滅灯1, 点滅灯2）用ステート
-    let beaconItems = [];
+    let beacon1Item = null;
+    let beacon2Item = null;
     let elapsedBeaconTime = 0;
 
     let currentObjectUrl = null;
@@ -278,6 +279,35 @@
 
     const BLUE_COLOR = new THREE.Color(0x1e90ff);
     const BLUE_EMISSIVE = new THREE.Color(0x0077ff);
+
+    // 点滅パターン構築：
+    // [1が1秒光って消えた後、2が1秒光って消えた後（片方ついていたらもう片方は消えている）] を5回繰り返し、
+    // その後 [1が0.1秒ついて0.1秒間隔で2回点滅後、2も0.1秒ついて0.1秒間隔で2回点滅]
+    // これを1サイクルとして繰り返す。
+    const BEACON_SEGMENTS = (() => {
+      const segs = [];
+      for (let i = 0; i < 5; i++) {
+        // 1が1.0秒点灯
+        segs.push({ duration: 1.0, b1: true, b2: false });
+        // 2が1.0秒点灯（1は消灯）
+        segs.push({ duration: 1.0, b1: false, b2: true });
+      }
+      // 1が0.1秒点灯 -> 0.1秒消灯 -> 0.1秒点灯 -> 0.1秒消灯
+      segs.push({ duration: 0.1, b1: true, b2: false });
+      segs.push({ duration: 0.1, b1: false, b2: false });
+      segs.push({ duration: 0.1, b1: true, b2: false });
+      segs.push({ duration: 0.1, b1: false, b2: false });
+
+      // 2も0.1秒点灯 -> 0.1秒消灯 -> 0.1秒点灯 -> 0.1秒消灯
+      segs.push({ duration: 0.1, b1: false, b2: true });
+      segs.push({ duration: 0.1, b1: false, b2: false });
+      segs.push({ duration: 0.1, b1: false, b2: true });
+      segs.push({ duration: 0.1, b1: false, b2: false });
+
+      return segs;
+    })();
+
+    const BEACON_CYCLE_DURATION = BEACON_SEGMENTS.reduce((sum, s) => sum + s.duration, 0);
 
     function updateAngleReadout() {
       const deg = THREE.MathUtils.radToDeg(handleLocalZRad);
@@ -331,52 +361,59 @@
       updateAngleReadout();
     }
 
-    // 点滅灯1・点滅灯2を大型レッカー車風の激しい青色ストロボ点滅に設定
-    function setupBeacons(root) {
-      beaconItems = [];
-      const foundNames = [];
+    function createBeaconItem(root, name) {
+      const group = findObjectByName(root, name);
+      if (!group) return null;
 
-      for (let i = 0; i < BEACON_NAMES.length; i++) {
-        const name = BEACON_NAMES[i];
-        const group = findObjectByName(root, name);
-        if (!group) continue;
-
-        foundNames.push(name);
-        const materials = [];
-        group.traverse((obj) => {
-          if (obj.isMesh && obj.material) {
-            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-            for (const mat of mats) {
-              const cloned = mat.clone();
-              if ('color' in cloned && cloned.color) {
-                cloned.color.copy(BLUE_COLOR);
-              }
-              if ('emissive' in cloned && cloned.emissive) {
-                cloned.emissive.copy(BLUE_EMISSIVE);
-                cloned.emissiveIntensity = 0;
-              }
-              materials.push(cloned);
+      const materials = [];
+      group.traverse((obj) => {
+        if (obj.isMesh && obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            const cloned = mat.clone();
+            if ('color' in cloned && cloned.color) {
+              cloned.color.copy(BLUE_COLOR);
             }
-            obj.material = Array.isArray(obj.material) ? materials : materials[0];
+            if ('emissive' in cloned && cloned.emissive) {
+              cloned.emissive.copy(BLUE_EMISSIVE);
+              cloned.emissiveIntensity = 0;
+            }
+            materials.push(cloned);
           }
-        });
+          obj.material = Array.isArray(obj.material) ? materials : materials[0];
+        }
+      });
 
-        const light = new THREE.PointLight(0x1e90ff, 0, 8.0);
-        group.add(light);
+      const light = new THREE.PointLight(0x1e90ff, 0, 8.0);
+      group.add(light);
 
-        beaconItems.push({
-          name,
-          index: i,
-          group,
-          materials,
-          light,
-          phaseOffset: i * 0.5 // 0.0 と 0.5 で交互に激しくフラッシュ
-        });
+      return { name, group, materials, light };
+    }
+
+    function setBeaconLit(item, isLit) {
+      if (!item) return;
+      for (const mat of item.materials) {
+        if ('emissiveIntensity' in mat) {
+          mat.emissiveIntensity = isLit ? 8.55 : 0.05;
+        }
       }
+      if (item.light) {
+        item.light.intensity = isLit ? 9.0 : 0;
+      }
+    }
+
+    // 点滅灯1・点滅灯2を大型レッカー車風の指定パターンで青色点滅させる
+    function setupBeacons(root) {
+      beacon1Item = createBeaconItem(root, '点滅灯1');
+      beacon2Item = createBeaconItem(root, '点滅灯2');
+
+      const foundNames = [];
+      if (beacon1Item) foundNames.push('点滅灯1');
+      if (beacon2Item) foundNames.push('点滅灯2');
 
       beaconStatusEl.classList.remove('found', 'missing');
       if (foundNames.length > 0) {
-        beaconStatusEl.textContent = `点滅灯: ${foundNames.join('・')} 点滅中`;
+        beaconStatusEl.textContent = `点滅灯: ${foundNames.join('・')} 激しめ点滅中`;
         beaconStatusEl.classList.add('found');
       } else {
         beaconStatusEl.textContent = `点滅灯: 未検出 (${BEACON_NAMES.join('/')})`;
@@ -384,64 +421,25 @@
       }
     }
 
-    // 1周期（0.0〜1.0）の中で2連発（ダブルフラッシュ）する激しいストロボ波形
-    function getDoubleFlashStrength(cyclePos) {
-      const p = ((cyclePos % 1) + 1) % 1;
-      // 1発目: 0.00〜0.12、2発目: 0.18〜0.30（残りは素早く消灯してコントラストを強調）
-      if (p < 0.12) {
-        return Math.sin((p / 0.12) * Math.PI);
+    function getCurrentBeaconState(t) {
+      const modT = ((t % BEACON_CYCLE_DURATION) + BEACON_CYCLE_DURATION) % BEACON_CYCLE_DURATION;
+      let acc = 0;
+      for (const seg of BEACON_SEGMENTS) {
+        if (modT < acc + seg.duration) {
+          return { b1: seg.b1, b2: seg.b2 };
+        }
+        acc += seg.duration;
       }
-      if (p >= 0.18 && p < 0.30) {
-        return Math.sin(((p - 0.18) / 0.12) * Math.PI);
-      }
-      return 0;
-    }
-
-    // 追加パターン：
-    // 1が1.0秒光って消えた後(0.0〜1.0s)、2が1.0秒光って消えた後(1.0〜2.0s)、
-    // 1が0.1秒間隔で2回点滅(2.0〜2.3s: 0.1s点灯→0.1s消灯→0.1s点灯)、
-    // 2も0.1秒ついて0.1秒間隔で2回点滅(2.3〜2.6s: 0.1s点灯→0.1s消灯→0.1s点灯)、
-    // その後少し間を置いて繰り返す（全3.0秒周期）
-    function getSequenceFlashStrength(tSec, index) {
-      const period = 3.0;
-      const t = ((tSec % period) + period) % period;
-
-      if (index === 0) {
-        // 点滅灯1
-        if (t >= 0.0 && t < 1.0) return 1.0;
-        if (t >= 2.0 && t < 2.1) return 1.0;
-        if (t >= 2.2 && t < 2.3) return 1.0;
-        return 0.0;
-      } else {
-        // 点滅灯2
-        if (t >= 1.0 && t < 2.0) return 1.0;
-        if (t >= 2.3 && t < 2.4) return 1.0;
-        if (t >= 2.5 && t < 2.6) return 1.0;
-        return 0.0;
-      }
+      return { b1: false, b2: false };
     }
 
     function updateBeacons(delta) {
-      if (beaconItems.length === 0) return;
+      if (!beacon1Item && !beacon2Item) return;
       elapsedBeaconTime += delta;
 
-      // 1秒あたり約3.6サイクルの高速ストロボ
-      const baseCycle = elapsedBeaconTime * 3.6;
-
-      for (const item of beaconItems) {
-        const strobeFlash = Math.pow(getDoubleFlashStrength(baseCycle + item.phaseOffset), 0.65);
-        const seqFlash = getSequenceFlashStrength(elapsedBeaconTime, item.index);
-        const combinedFlash = Math.max(strobeFlash, seqFlash);
-
-        for (const mat of item.materials) {
-          if ('emissiveIntensity' in mat) {
-            mat.emissiveIntensity = 0.05 + combinedFlash * 8.5;
-          }
-        }
-        if (item.light) {
-          item.light.intensity = combinedFlash * 9.0;
-        }
-      }
+      const { b1, b2 } = getCurrentBeaconState(elapsedBeaconTime);
+      setBeaconLit(beacon1Item, b1);
+      setBeaconLit(beacon2Item, b2);
     }
 
     function setHandleStatus(found) {
@@ -689,7 +687,8 @@
           handleLocalZRad = 0;
 
           wheelStates = [];
-          beaconItems = [];
+          beacon1Item = null;
+          beacon2Item = null;
           elapsedBeaconTime = 0;
 
           dragTargetHandleRad = 0;
@@ -739,7 +738,8 @@
           handleMeshes = [];
           handleLocalZRad = 0;
           wheelStates = [];
-          beaconItems = [];
+          beacon1Item = null;
+          beacon2Item = null;
           dragTargetHandleRad = 0;
           setHandleStatus(false);
           setWheelsStatus([], WHEEL_NAMES);
