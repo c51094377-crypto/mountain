@@ -197,9 +197,9 @@
     const RETURN_TO_ZERO_SPEED = THREE.MathUtils.degToRad(150);
 
     // ドラッグ中：指の速さに応じて変化する角速度の下限・上限（ラジアン/秒）と倍率
-    const DRAG_MIN_SPEED = THREE.MathUtils.degToRad(45);
-    const DRAG_MAX_SPEED = THREE.MathUtils.degToRad(720);
-    const DRAG_SPEED_MULTIPLIER = 1.6;
+    const DRAG_MIN_SPEED = THREE.MathUtils.degToRad(120);
+    const DRAG_MAX_SPEED = THREE.MathUtils.degToRad(1440);
+    const DRAG_SPEED_MULTIPLIER = 2.0;
 
     const container = document.getElementById('canvas-container');
     const fileInput = document.getElementById('glb-input');
@@ -582,9 +582,13 @@
       return hits.length > 0;
     }
 
-    function getHandleLocalPointerAngle(clientX, clientY) {
-      if (!handleGroup) return null;
+    // ドラッグ開始時点の平面と基準座標系をロックして、回転中の平面ズレ・震えを防ぐ
+    let dragPlane = null;
+    let dragOriginWorld = null;
+    let dragBaseWorldQuat = null;
 
+    function captureHandleDragFrame() {
+      if (!handleGroup) return null;
       handleGroup.updateWorldMatrix(true, false);
       const originWorld = new THREE.Vector3();
       handleGroup.getWorldPosition(originWorld);
@@ -595,18 +599,25 @@
 
       const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(localZWorld, originWorld);
 
+      const worldQuat = new THREE.Quaternion();
+      handleGroup.getWorldQuaternion(worldQuat);
+
+      return { originWorld, plane, worldQuat };
+    }
+
+    function getHandleLocalPointerAngle(clientX, clientY) {
+      if (!dragPlane || !dragOriginWorld || !dragBaseWorldQuat) return null;
+
       setPointerNDC(clientX, clientY);
       raycaster.setFromCamera(pointerNDC, camera);
 
       const hitPoint = new THREE.Vector3();
-      const intersected = raycaster.ray.intersectPlane(plane, hitPoint);
+      const intersected = raycaster.ray.intersectPlane(dragPlane, hitPoint);
       if (!intersected) return null;
 
-      const handleWorldQuat = new THREE.Quaternion();
-      handleGroup.getWorldQuaternion(handleWorldQuat);
-
-      const relVec = hitPoint.sub(originWorld).applyQuaternion(handleWorldQuat.clone().invert());
-      if (relVec.lengthSq() < 1e-6) return null;
+      const relVec = hitPoint.sub(dragOriginWorld).applyQuaternion(dragBaseWorldQuat.clone().invert());
+      // 中心近傍での角度発散（震え）を防止するため最小半径しきい値を設ける
+      if (relVec.lengthSq() < 1e-4) return null;
 
       return Math.atan2(relVec.y, relVec.x);
     }
@@ -625,6 +636,9 @@
       prevPointerAngle = null;
       prevMoveTimeMs = null;
       pointerAngularSpeed = 0;
+      dragPlane = null;
+      dragOriginWorld = null;
+      dragBaseWorldQuat = null;
       controls.enabled = true;
       container.classList.remove('dragging-handle');
     }
@@ -632,6 +646,12 @@
     renderer.domElement.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || isDraggingHandle) return;
       if (hitTestHandle(e.clientX, e.clientY)) {
+        const frame = captureHandleDragFrame();
+        if (!frame) return;
+        dragPlane = frame.plane;
+        dragOriginWorld = frame.originWorld;
+        dragBaseWorldQuat = frame.worldQuat;
+
         const angle = getHandleLocalPointerAngle(e.clientX, e.clientY);
         if (angle !== null) {
           e.preventDefault();
@@ -645,6 +665,10 @@
           controls.enabled = false;
           container.classList.add('dragging-handle');
           renderer.domElement.setPointerCapture(e.pointerId);
+        } else {
+          dragPlane = null;
+          dragOriginWorld = null;
+          dragBaseWorldQuat = null;
         }
       }
     });
@@ -655,15 +679,17 @@
         const nextAngle = getHandleLocalPointerAngle(e.clientX, e.clientY);
         if (nextAngle !== null && prevPointerAngle !== null) {
           const deltaAngle = normalizeAngleDelta(nextAngle - prevPointerAngle);
-          const dtSec = prevMoveTimeMs !== null ? Math.max((nowMs - prevMoveTimeMs) / 1000, 0.004) : 0.016;
-          const instantSpeed = Math.abs(deltaAngle) / dtSec;
+          const dtSec = prevMoveTimeMs !== null ? Math.max((nowMs - prevMoveTimeMs) / 1000, 0.008) : 0.016;
+          // 1イベントあたりの過大スパイクを抑えて角速度を安定計測
+          const cappedDelta = THREE.MathUtils.clamp(deltaAngle, -0.45, 0.45);
+          const instantSpeed = Math.min(Math.abs(cappedDelta) / dtSec, THREE.MathUtils.degToRad(1440));
 
-          pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, instantSpeed, 0.5);
+          pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, instantSpeed, 0.25);
 
           prevPointerAngle = nextAngle;
           prevMoveTimeMs = nowMs;
           dragTargetHandleRad = THREE.MathUtils.clamp(
-            dragTargetHandleRad + deltaAngle,
+            dragTargetHandleRad + cappedDelta,
             -MAX_STEER_RAD,
             MAX_STEER_RAD
           );
@@ -829,10 +855,14 @@
       if (!handleGroup) return;
 
       if (isDraggingHandle) {
-        pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, 0, Math.min(delta * 10, 1));
+        // 残り角度差に応じた追従速度に指の速さを上乗せし、振動しないよう滑らかに追従
+        pointerAngularSpeed = THREE.MathUtils.lerp(pointerAngularSpeed, 0, Math.min(delta * 3.5, 1));
 
+        const remaining = Math.abs(dragTargetHandleRad - handleLocalZRad);
+        const proportionalSpeed = remaining / Math.max(delta, 0.008);
+        const speedByFinger = DRAG_MIN_SPEED + pointerAngularSpeed * DRAG_SPEED_MULTIPLIER;
         const dynamicSpeed = THREE.MathUtils.clamp(
-          DRAG_MIN_SPEED + pointerAngularSpeed * DRAG_SPEED_MULTIPLIER,
+          Math.max(speedByFinger, proportionalSpeed * 0.85),
           DRAG_MIN_SPEED,
           DRAG_MAX_SPEED
         );
